@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { 
   View, 
   Text, 
@@ -6,18 +6,98 @@ import {
   TouchableOpacity, 
   ScrollView,
   Platform,
-  Image 
+  Alert,
+  ActivityIndicator
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import * as WebBrowser from 'expo-web-browser';
+import * as Linking from 'expo-linking';
+import { useRouter } from 'expo-router';
 import { COLORS } from '../src/utils/constants';
+import { useAuthStore } from '../src/store/authStore';
+import { authApi, setSessionToken, API_URL } from '../src/utils/api';
+
+// Required for web browser auth
+WebBrowser.maybeCompleteAuthSession();
 
 export default function LoginScreen() {
-  const handleGoogleLogin = () => {
-    // REMINDER: DO NOT HARDCODE THE URL, OR ADD ANY FALLBACKS OR REDIRECT URLS, THIS BREAKS THE AUTH
-    if (Platform.OS === 'web' && typeof window !== 'undefined') {
-      const redirectUrl = window.location.origin + '/auth-callback';
-      window.location.href = `https://auth.emergentagent.com/?redirect=${encodeURIComponent(redirectUrl)}`;
+  const router = useRouter();
+  const { setUser } = useAuthStore();
+  const [isLoading, setIsLoading] = useState(false);
+
+  const handleGoogleLogin = async () => {
+    setIsLoading(true);
+    
+    try {
+      // REMINDER: DO NOT HARDCODE THE URL, OR ADD ANY FALLBACKS OR REDIRECT URLS, THIS BREAKS THE AUTH
+      
+      if (Platform.OS === 'web' && typeof window !== 'undefined') {
+        // Web: Use standard redirect
+        const redirectUrl = window.location.origin + '/auth-callback';
+        window.location.href = `https://auth.emergentagent.com/?redirect=${encodeURIComponent(redirectUrl)}`;
+      } else {
+        // Mobile: Use expo-web-browser with deep linking
+        const redirectUrl = Linking.createURL('/auth-callback');
+        const authUrl = `https://auth.emergentagent.com/?redirect=${encodeURIComponent(redirectUrl)}`;
+        
+        console.log('Opening auth URL:', authUrl);
+        console.log('Redirect URL:', redirectUrl);
+        
+        const result = await WebBrowser.openAuthSessionAsync(
+          authUrl,
+          redirectUrl,
+          {
+            showInRecents: true,
+            preferEphemeralSession: false,
+          }
+        );
+        
+        console.log('Auth result:', result);
+        
+        if (result.type === 'success' && result.url) {
+          // Extract session_id from the URL
+          const url = result.url;
+          let sessionId = null;
+          
+          // Check for session_id in hash fragment
+          if (url.includes('#session_id=')) {
+            sessionId = url.split('#session_id=')[1]?.split('&')[0];
+          } else if (url.includes('session_id=')) {
+            sessionId = url.split('session_id=')[1]?.split('&')[0];
+          }
+          
+          console.log('Extracted session_id:', sessionId);
+          
+          if (sessionId) {
+            // Exchange session_id for user data
+            const response = await authApi.exchangeSession(sessionId);
+            
+            if (response.user) {
+              await setSessionToken(`session_${Date.now()}`);
+              setUser(response.user);
+              
+              // Navigate based on onboarding status
+              if (response.user.onboarding_completed) {
+                router.replace('/(tabs)');
+              } else {
+                router.replace('/onboarding');
+              }
+            }
+          } else {
+            Alert.alert('Login Failed', 'Could not complete authentication. Please try again.');
+          }
+        } else if (result.type === 'cancel') {
+          console.log('User cancelled auth');
+        } else {
+          console.log('Auth failed:', result);
+        }
+      }
+    } catch (error) {
+      console.error('Login error:', error);
+      Alert.alert('Login Error', 'An error occurred during login. Please try again.');
+    } finally {
+      setIsLoading(false);
     }
   };
 
@@ -67,12 +147,19 @@ export default function LoginScreen() {
         {/* Login Button */}
         <View style={styles.loginSection}>
           <TouchableOpacity 
-            style={styles.googleButton} 
+            style={[styles.googleButton, isLoading && styles.googleButtonDisabled]} 
             onPress={handleGoogleLogin}
             activeOpacity={0.8}
+            disabled={isLoading}
           >
-            <Ionicons name="logo-google" size={24} color="#fff" />
-            <Text style={styles.googleButtonText}>Continue with Google</Text>
+            {isLoading ? (
+              <ActivityIndicator color="#fff" size="small" />
+            ) : (
+              <>
+                <Ionicons name="logo-google" size={24} color="#fff" />
+                <Text style={styles.googleButtonText}>Continue with Google</Text>
+              </>
+            )}
           </TouchableOpacity>
           
           <Text style={styles.termsText}>
@@ -180,6 +267,10 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.3,
     shadowRadius: 8,
     elevation: 4,
+    minHeight: 56,
+  },
+  googleButtonDisabled: {
+    opacity: 0.7,
   },
   googleButtonText: {
     color: '#fff',

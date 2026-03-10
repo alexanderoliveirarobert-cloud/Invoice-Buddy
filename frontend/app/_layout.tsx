@@ -4,6 +4,7 @@ import { StatusBar } from 'expo-status-bar';
 import { View, Platform } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import * as Linking from 'expo-linking';
 import { useAuthStore } from '../src/store/authStore';
 import { LoadingSpinner } from '../src/components/LoadingSpinner';
 import { COLORS } from '../src/utils/constants';
@@ -15,8 +16,44 @@ export default function RootLayout() {
   const { user, isLoading, isAuthenticated, checkAuth } = useAuthStore();
   const [hasCheckedAuth, setHasCheckedAuth] = useState(false);
 
+  // Handle deep linking for OAuth callback on mobile
   useEffect(() => {
-    // Check for session_id in URL (OAuth callback)
+    const handleDeepLink = (event: { url: string }) => {
+      console.log('Deep link received:', event.url);
+      const url = event.url;
+      
+      // Check for session_id in URL
+      if (url.includes('session_id=')) {
+        let sessionId = null;
+        if (url.includes('#session_id=')) {
+          sessionId = url.split('#session_id=')[1]?.split('&')[0];
+        } else if (url.includes('session_id=')) {
+          sessionId = url.split('session_id=')[1]?.split('&')[0];
+        }
+        
+        if (sessionId) {
+          router.replace(`/auth-callback?session_id=${sessionId}`);
+        }
+      }
+    };
+
+    // Listen for deep links
+    const subscription = Linking.addEventListener('url', handleDeepLink);
+
+    // Check initial URL (if app was opened via deep link)
+    Linking.getInitialURL().then((url) => {
+      if (url) {
+        handleDeepLink({ url });
+      }
+    });
+
+    return () => {
+      subscription.remove();
+    };
+  }, []);
+
+  useEffect(() => {
+    // Check for session_id in URL (OAuth callback) - Web only
     // REMINDER: DO NOT HARDCODE THE URL, OR ADD ANY FALLBACKS OR REDIRECT URLS, THIS BREAKS THE AUTH
     if (Platform.OS === 'web' && typeof window !== 'undefined') {
       const hash = window.location.hash;
