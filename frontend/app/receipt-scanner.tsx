@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { 
   View, 
   Text, 
@@ -27,10 +27,12 @@ export default function ReceiptScannerScreen() {
   const receiptId = params.id as string | undefined;
   const isEditing = !!receiptId;
 
+  const cameraRef = useRef<any>(null);
   const [permission, requestPermission] = useCameraPermissions();
   const [isLoading, setIsLoading] = useState(isEditing);
   const [isSaving, setIsSaving] = useState(false);
   const [showCamera, setShowCamera] = useState(false);
+  const [isCapturing, setIsCapturing] = useState(false);
   const [capturedImage, setCapturedImage] = useState<string | null>(null);
   const [clients, setClients] = useState<Client[]>([]);
   const [receipt, setReceipt] = useState<ReceiptCreate>({
@@ -84,9 +86,12 @@ export default function ReceiptScannerScreen() {
     }
   };
 
-  const handleCapture = async (camera: any) => {
+  const handleCapture = async () => {
+    if (!cameraRef.current || isCapturing) return;
+    
+    setIsCapturing(true);
     try {
-      const photo = await camera.takePictureAsync({ 
+      const photo = await cameraRef.current.takePictureAsync({ 
         base64: true,
         quality: 0.5 
       });
@@ -102,7 +107,10 @@ export default function ReceiptScannerScreen() {
         [{ text: 'OK' }]
       );
     } catch (error) {
-      Alert.alert('Error', 'Failed to capture photo');
+      console.error('Capture error:', error);
+      Alert.alert('Error', 'Failed to capture photo. Please try again.');
+    } finally {
+      setIsCapturing(false);
     }
   };
 
@@ -175,25 +183,41 @@ export default function ReceiptScannerScreen() {
     return (
       <View style={styles.cameraContainer}>
         <CameraView 
+          ref={cameraRef}
           style={styles.camera}
           facing="back"
         >
-          {({ camera }: { camera: any }) => (
-            <View style={styles.cameraControls}>
+          <View style={styles.cameraOverlay}>
+            {/* Top bar with close button */}
+            <View style={styles.cameraTopBar}>
               <TouchableOpacity
                 style={styles.cameraCancelBtn}
                 onPress={() => setShowCamera(false)}
               >
                 <Ionicons name="close" size={28} color="#fff" />
               </TouchableOpacity>
+            </View>
+            
+            {/* Scanning frame guide */}
+            <View style={styles.scanFrame}>
+              <View style={styles.scanCorner} />
+              <View style={[styles.scanCorner, styles.scanCornerTR]} />
+              <View style={[styles.scanCorner, styles.scanCornerBL]} />
+              <View style={[styles.scanCorner, styles.scanCornerBR]} />
+            </View>
+            <Text style={styles.scanHint}>Position receipt within frame</Text>
+            
+            {/* Bottom bar with capture button */}
+            <View style={styles.cameraBottomBar}>
               <TouchableOpacity
-                style={styles.captureBtn}
-                onPress={() => handleCapture(camera)}
+                style={[styles.captureBtn, isCapturing && styles.captureBtnDisabled]}
+                onPress={handleCapture}
+                disabled={isCapturing}
               >
-                <View style={styles.captureBtnInner} />
+                <View style={[styles.captureBtnInner, isCapturing && styles.captureBtnInnerCapturing]} />
               </TouchableOpacity>
             </View>
-          )}
+          </View>
         </CameraView>
       </View>
     );
@@ -537,11 +561,12 @@ const styles = StyleSheet.create({
   camera: {
     flex: 1,
   },
-  cameraControls: {
+  cameraOverlay: {
     flex: 1,
     backgroundColor: 'transparent',
-    justifyContent: 'space-between',
-    paddingVertical: 40,
+  },
+  cameraTopBar: {
+    paddingTop: 50,
     paddingHorizontal: 20,
   },
   cameraCancelBtn: {
@@ -552,20 +577,77 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  scanFrame: {
+    flex: 1,
+    marginHorizontal: 40,
+    marginVertical: 60,
+    borderWidth: 0,
+    position: 'relative',
+  },
+  scanCorner: {
+    position: 'absolute',
+    width: 30,
+    height: 30,
+    borderColor: '#fff',
+    borderTopWidth: 3,
+    borderLeftWidth: 3,
+    top: 0,
+    left: 0,
+  },
+  scanCornerTR: {
+    borderLeftWidth: 0,
+    borderRightWidth: 3,
+    left: undefined,
+    right: 0,
+  },
+  scanCornerBL: {
+    borderTopWidth: 0,
+    borderBottomWidth: 3,
+    top: undefined,
+    bottom: 0,
+  },
+  scanCornerBR: {
+    borderTopWidth: 0,
+    borderLeftWidth: 0,
+    borderBottomWidth: 3,
+    borderRightWidth: 3,
+    top: undefined,
+    left: undefined,
+    bottom: 0,
+    right: 0,
+  },
+  scanHint: {
+    color: '#fff',
+    fontSize: 16,
+    textAlign: 'center',
+    marginBottom: 20,
+    textShadowColor: 'rgba(0,0,0,0.5)',
+    textShadowOffset: { width: 1, height: 1 },
+    textShadowRadius: 3,
+  },
+  cameraBottomBar: {
+    paddingBottom: 50,
+    alignItems: 'center',
+  },
   captureBtn: {
-    width: 72,
-    height: 72,
-    borderRadius: 36,
-    borderWidth: 4,
+    width: 80,
+    height: 80,
+    borderRadius: 40,
+    borderWidth: 5,
     borderColor: '#fff',
     alignItems: 'center',
     justifyContent: 'center',
-    alignSelf: 'center',
+  },
+  captureBtnDisabled: {
+    opacity: 0.5,
   },
   captureBtnInner: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
+    width: 62,
+    height: 62,
+    borderRadius: 31,
     backgroundColor: '#fff',
+  },
+  captureBtnInnerCapturing: {
+    backgroundColor: COLORS.accent,
   },
 });
