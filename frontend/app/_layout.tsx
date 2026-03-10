@@ -118,22 +118,25 @@ export default function RootLayout() {
           <Stack.Screen 
             name="document-builder" 
             options={{ 
-              presentation: 'modal',
-              headerShown: false 
+              presentation: 'card',
+              headerShown: false,
+              animation: 'slide_from_right'
             }} 
           />
           <Stack.Screen 
             name="client-form" 
             options={{ 
-              presentation: 'modal',
-              headerShown: false 
+              presentation: 'card',
+              headerShown: false,
+              animation: 'slide_from_right'
             }} 
           />
           <Stack.Screen 
             name="receipt-scanner" 
             options={{ 
-              presentation: 'modal',
-              headerShown: false 
+              presentation: 'card',
+              headerShown: false,
+              animation: 'slide_from_right'
             }} 
           />
         </Stack>

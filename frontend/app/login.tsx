@@ -74,7 +74,10 @@ export default function LoginScreen() {
             const response = await authApi.exchangeSession(sessionId);
             
             if (response.user) {
-              await setSessionToken(`session_${Date.now()}`);
+              // Save the actual session token from the response
+              if (response.session_token) {
+                await setSessionToken(response.session_token);
+              }
               setUser(response.user);
               
               // Navigate based on onboarding status

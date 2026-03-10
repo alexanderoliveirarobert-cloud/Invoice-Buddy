@@ -51,11 +51,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       set({ isLoading: true });
       const response = await authApi.exchangeSession(sessionId);
       
-      // Store session token
-      if (response.user) {
-        // Extract token from cookie or response
-        const token = `session_${Date.now()}`; // Will be set via cookie
-        await setSessionToken(token);
+      // Store session token from response (for mobile apps)
+      if (response.session_token) {
+        await setSessionToken(response.session_token);
       }
       
       set({ 

@@ -296,7 +296,8 @@ async def create_session(request: Request, response: Response):
     # Get full user data
     user_doc = await db.users.find_one({"user_id": user_id}, {"_id": 0})
     
-    return {"success": True, "user": user_doc}
+    # Return session_token in response for mobile apps that can't use cookies
+    return {"success": True, "user": user_doc, "session_token": session_token}
 
 @api_router.get("/auth/me")
 async def get_me(user: User = Depends(get_current_user)):
