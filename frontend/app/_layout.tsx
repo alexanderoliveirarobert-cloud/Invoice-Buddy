@@ -80,6 +80,7 @@ export default function RootLayout() {
 
     const inAuthGroup = segments[0] === 'auth-callback' || segments[0] === 'login' || segments[0] === 'onboarding';
     const inTabsGroup = segments[0] === '(tabs)';
+    const inAppScreens = ['document-builder', 'client-form', 'receipt-scanner'].includes(segments[0] as string);
 
     if (isAuthenticated && user) {
       // User is authenticated
@@ -88,8 +89,8 @@ export default function RootLayout() {
         if (segments[0] !== 'onboarding') {
           router.replace('/onboarding');
         }
-      } else if (!inTabsGroup) {
-        // Go to main app
+      } else if (!inTabsGroup && !inAppScreens && !inAuthGroup) {
+        // Go to main app only if not already in app screens
         router.replace('/(tabs)');
       }
     } else if (!isAuthenticated && !isLoading && !inAuthGroup && segments[0] !== 'login') {
