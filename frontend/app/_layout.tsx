@@ -15,9 +15,33 @@ export default function RootLayout() {
   const navigationState = useRootNavigationState();
   const { user, isLoading, isAuthenticated, checkAuth } = useAuthStore();
   const [hasCheckedAuth, setHasCheckedAuth] = useState(false);
+  const [pendingSessionId, setPendingSessionId] = useState<string | null>(null);
+
+  // Check for session_id in URL on initial load (Web)
+  useEffect(() => {
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      const hash = window.location.hash;
+      if (hash && hash.includes('session_id=')) {
+        const sessionId = hash.split('session_id=')[1]?.split('&')[0];
+        if (sessionId) {
+          setPendingSessionId(sessionId);
+        }
+      }
+    }
+  }, []);
+
+  // Navigate to auth-callback once navigation is ready
+  useEffect(() => {
+    if (pendingSessionId && navigationState?.key) {
+      router.replace(`/auth-callback?session_id=${pendingSessionId}`);
+      setPendingSessionId(null);
+    }
+  }, [pendingSessionId, navigationState?.key]);
 
   // Handle deep linking for OAuth callback on mobile
   useEffect(() => {
+    if (!navigationState?.key) return;
+
     const handleDeepLink = (event: { url: string }) => {
       console.log('Deep link received:', event.url);
       const url = event.url;
@@ -50,30 +74,19 @@ export default function RootLayout() {
     return () => {
       subscription.remove();
     };
-  }, []);
+  }, [navigationState?.key]);
 
+  // Check auth status
   useEffect(() => {
-    // Check for session_id in URL (OAuth callback) - Web only
-    // REMINDER: DO NOT HARDCODE THE URL, OR ADD ANY FALLBACKS OR REDIRECT URLS, THIS BREAKS THE AUTH
-    if (Platform.OS === 'web' && typeof window !== 'undefined') {
-      const hash = window.location.hash;
-      if (hash && hash.includes('session_id=')) {
-        const sessionId = hash.split('session_id=')[1]?.split('&')[0];
-        if (sessionId) {
-          // Navigate to auth callback
-          router.replace(`/auth-callback?session_id=${sessionId}`);
-          return;
-        }
-      }
-    }
+    // Don't check auth if we have a pending session to process
+    if (pendingSessionId) return;
 
-    // Check auth status
     const initAuth = async () => {
       await checkAuth();
       setHasCheckedAuth(true);
     };
     initAuth();
-  }, []);
+  }, [pendingSessionId]);
 
   useEffect(() => {
     if (!hasCheckedAuth || !navigationState?.key) return;
