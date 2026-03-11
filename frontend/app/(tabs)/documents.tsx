@@ -184,7 +184,7 @@ export default function DocumentsScreen() {
 
       {/* Type Filter Tabs */}
       <View style={styles.filterContainer}>
-        {(['all', 'invoice', 'estimate', 'quote'] as const).map((t) => (
+        {(['all', 'invoice', 'estimate'] as const).map((t) => (
           <TouchableOpacity
             key={t}
             style={[styles.filterTab, typeFilter === t && styles.filterTabActive]}

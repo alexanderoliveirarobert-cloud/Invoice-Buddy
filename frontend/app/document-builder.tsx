@@ -38,8 +38,9 @@ const generatePdfHtml = (
   layout: LayoutType = 'classic',
   customLogo?: string
 ) => {
+  // Better logo handling - supports square, wide, and tall logos
   const logoHtml = customLogo || user?.business_logo 
-    ? `<img src="data:image/png;base64,${customLogo || user?.business_logo}" style="max-width: 150px; max-height: 80px; object-fit: contain;" />`
+    ? `<img src="data:image/png;base64,${customLogo || user?.business_logo}" style="max-width: 180px; max-height: 100px; width: auto; height: auto; object-fit: contain;" />`
     : '';
 
   const lineItemsHtml = doc.line_items.map((item, index) => `
@@ -712,11 +713,11 @@ export default function DocumentBuilderScreen() {
   };
 
   const handlePickLogo = async () => {
+    // Allow free-form cropping - no forced aspect ratio
     const result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ImagePicker.MediaTypeOptions.Images,
       allowsEditing: true,
-      aspect: [3, 1],
-      quality: 0.5,
+      quality: 0.7,
       base64: true,
     });
 
@@ -786,9 +787,9 @@ export default function DocumentBuilderScreen() {
           contentContainerStyle={styles.scrollContent}
           showsVerticalScrollIndicator={false}
         >
-          {/* Document Type Toggle */}
+          {/* Document Type Toggle - Invoice or Estimate only */}
           <View style={styles.typeToggle}>
-            {(['invoice', 'estimate', 'quote'] as DocumentType[]).map((type) => (
+            {(['invoice', 'estimate'] as DocumentType[]).map((type) => (
               <TouchableOpacity
                 key={type}
                 style={[
@@ -1530,10 +1531,13 @@ const styles = StyleSheet.create({
     position: 'relative',
     padding: 16,
     alignItems: 'center',
+    minHeight: 100,
+    justifyContent: 'center',
   },
   logoImage: {
-    width: 150,
-    height: 60,
+    width: 180,
+    height: 100,
+    maxWidth: '100%',
   },
   removeLogoBtn: {
     position: 'absolute',
