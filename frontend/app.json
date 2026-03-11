@@ -57,7 +57,8 @@
         {
           "photosPermission": "Allow Invoice Buddy to access your photos for business logo and receipts."
         }
-      ]
+      ],
+      "expo-secure-store"
     ],
     "experiments": {
       "typedRoutes": true

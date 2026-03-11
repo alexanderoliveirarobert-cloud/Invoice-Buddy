@@ -9,23 +9,39 @@ import {
   Alert,
   KeyboardAvoidingView,
   Platform,
-  Modal
+  Modal,
+  Image
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
+import * as ImagePicker from 'expo-image-picker';
 import { COLORS, PROVINCE_TAX_RATES } from '../src/utils/constants';
 import { useAuthStore } from '../src/store/authStore';
-import { documentApi, clientApi } from '../src/utils/api';
+import { documentApi, clientApi, userApi } from '../src/utils/api';
 import { Document, DocumentCreate, DocumentType, LineItem, Client } from '../src/types';
 import { LoadingSpinner } from '../src/components/LoadingSpinner';
 
+type LayoutType = 'classic' | 'modern' | 'minimal';
+
+const LAYOUTS = [
+  { id: 'classic' as LayoutType, name: 'Classic', description: 'Traditional professional look' },
+  { id: 'modern' as LayoutType, name: 'Modern', description: 'Clean and contemporary' },
+  { id: 'minimal' as LayoutType, name: 'Minimal', description: 'Simple and elegant' },
+];
+
 const generatePdfHtml = (
   doc: DocumentCreate,
-  user: any
+  user: any,
+  layout: LayoutType = 'classic',
+  customLogo?: string
 ) => {
+  const logoHtml = customLogo || user?.business_logo 
+    ? `<img src="data:image/png;base64,${customLogo || user?.business_logo}" style="max-width: 150px; max-height: 80px; object-fit: contain;" />`
+    : '';
+
   const lineItemsHtml = doc.line_items.map((item, index) => `
     <tr>
       <td style="padding: 12px; border-bottom: 1px solid #E5E7EB;">${item.description}</td>
@@ -45,6 +61,179 @@ const generatePdfHtml = (
   if (user?.interac_email) {
     paymentMethods.push(`<p><strong>Interac e-Transfer:</strong> ${user.interac_email}</p>`);
   }
+
+  // Layout-specific styles
+  const layoutStyles = {
+    classic: {
+      primaryColor: '#1A3557',
+      accentColor: '#F4841E',
+      headerBg: '#1A3557',
+      fontFamily: "'Georgia', serif",
+    },
+    modern: {
+      primaryColor: '#2563EB',
+      accentColor: '#10B981',
+      headerBg: '#2563EB',
+      fontFamily: "'Helvetica Neue', Arial, sans-serif",
+    },
+    minimal: {
+      primaryColor: '#374151',
+      accentColor: '#6B7280',
+      headerBg: '#F9FAFB',
+      fontFamily: "'Inter', 'SF Pro Display', sans-serif",
+    },
+  };
+
+  const style = layoutStyles[layout];
+
+  if (layout === 'minimal') {
+    return `
+      <!DOCTYPE html>
+      <html>
+      <head>
+        <meta charset="UTF-8">
+        <style>
+          body { font-family: ${style.fontFamily}; margin: 0; padding: 50px; color: #1C1C1E; font-size: 14px; line-height: 1.6; }
+          .header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 50px; padding-bottom: 30px; border-bottom: 1px solid #E5E7EB; }
+          .logo-section { }
+          .logo { margin-bottom: 10px; }
+          .company-name { font-size: 20px; font-weight: 600; color: ${style.primaryColor}; }
+          .document-info { text-align: right; }
+          .document-type { font-size: 14px; text-transform: uppercase; letter-spacing: 2px; color: ${style.accentColor}; margin-bottom: 5px; }
+          .document-number { font-size: 28px; font-weight: 300; color: ${style.primaryColor}; }
+          .dates { margin-top: 15px; font-size: 13px; color: #6B7280; }
+          .bill-to { margin-bottom: 40px; }
+          .bill-to-label { font-size: 11px; text-transform: uppercase; letter-spacing: 1px; color: #9CA3AF; margin-bottom: 8px; }
+          .client-name { font-size: 18px; color: #1C1C1E; }
+          .client-details { color: #6B7280; font-size: 14px; }
+          table { width: 100%; border-collapse: collapse; margin-bottom: 30px; }
+          th { padding: 15px 12px; text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: 1px; color: #9CA3AF; border-bottom: 1px solid #E5E7EB; font-weight: 500; }
+          td { padding: 15px 12px; border-bottom: 1px solid #F3F4F6; }
+          .totals { margin-left: auto; width: 280px; }
+          .total-row { display: flex; justify-content: space-between; padding: 10px 0; font-size: 14px; }
+          .grand-total { font-size: 20px; font-weight: 600; color: ${style.primaryColor}; border-top: 2px solid #1C1C1E; margin-top: 10px; padding-top: 15px; }
+          .notes { margin-top: 40px; padding-top: 30px; border-top: 1px solid #E5E7EB; font-size: 13px; color: #6B7280; }
+          .footer { margin-top: 50px; text-align: center; font-size: 12px; color: #9CA3AF; }
+        </style>
+      </head>
+      <body>
+        <div class="header">
+          <div class="logo-section">
+            ${logoHtml ? `<div class="logo">${logoHtml}</div>` : ''}
+            <div class="company-name">${user?.business_name || 'Your Business'}</div>
+          </div>
+          <div class="document-info">
+            <div class="document-type">${doc.document_type}</div>
+            <div class="document-number">#${doc.document_number}</div>
+            <div class="dates">
+              <div>Issued: ${doc.issue_date}</div>
+              ${doc.due_date ? `<div>Due: ${doc.due_date}</div>` : ''}
+            </div>
+          </div>
+        </div>
+        <div class="bill-to">
+          <div class="bill-to-label">Billed To</div>
+          <div class="client-name">${doc.client_name}</div>
+          <div class="client-details">
+            ${doc.client_company ? `${doc.client_company}<br>` : ''}
+            ${doc.client_email || ''}
+          </div>
+        </div>
+        <table>
+          <thead><tr><th>Description</th><th style="text-align:center">Qty</th><th style="text-align:right">Rate</th><th style="text-align:right">Amount</th></tr></thead>
+          <tbody>${lineItemsHtml}</tbody>
+        </table>
+        <div class="totals">
+          <div class="total-row"><span>Subtotal</span><span>$${doc.subtotal.toFixed(2)}</span></div>
+          <div class="total-row"><span>Tax (${doc.tax_rate}%)</span><span>$${doc.tax_amount.toFixed(2)}</span></div>
+          <div class="total-row grand-total"><span>Total</span><span>$${doc.total.toFixed(2)} CAD</span></div>
+        </div>
+        ${doc.notes ? `<div class="notes"><strong>Notes:</strong> ${doc.notes}</div>` : ''}
+        <div class="footer">Thank you for your business</div>
+      </body>
+      </html>
+    `;
+  }
+
+  if (layout === 'modern') {
+    return `
+      <!DOCTYPE html>
+      <html>
+      <head>
+        <meta charset="UTF-8">
+        <style>
+          body { font-family: ${style.fontFamily}; margin: 0; padding: 0; color: #1C1C1E; font-size: 14px; }
+          .header-bar { background: linear-gradient(135deg, ${style.primaryColor}, ${style.accentColor}); padding: 40px; color: white; }
+          .header-content { display: flex; justify-content: space-between; align-items: center; }
+          .logo-section { display: flex; align-items: center; gap: 20px; }
+          .logo { background: white; padding: 10px; border-radius: 10px; }
+          .logo img { max-width: 100px; max-height: 60px; }
+          .company-name { font-size: 28px; font-weight: 700; }
+          .document-badge { background: rgba(255,255,255,0.2); padding: 15px 25px; border-radius: 10px; text-align: right; }
+          .document-type { font-size: 12px; text-transform: uppercase; letter-spacing: 2px; opacity: 0.9; }
+          .document-number { font-size: 24px; font-weight: 700; margin-top: 5px; }
+          .content { padding: 40px; }
+          .info-cards { display: flex; gap: 20px; margin-bottom: 40px; }
+          .info-card { flex: 1; background: #F8FAFC; border-radius: 12px; padding: 20px; }
+          .info-label { font-size: 11px; text-transform: uppercase; letter-spacing: 1px; color: #64748B; margin-bottom: 8px; }
+          .info-value { font-size: 16px; font-weight: 600; color: #1E293B; }
+          .info-sub { font-size: 14px; color: #64748B; margin-top: 4px; }
+          table { width: 100%; border-collapse: collapse; margin-bottom: 30px; border-radius: 12px; overflow: hidden; }
+          th { background: ${style.primaryColor}; color: white; padding: 15px; text-align: left; font-weight: 600; }
+          td { padding: 15px; border-bottom: 1px solid #E2E8F0; }
+          tr:hover { background: #F8FAFC; }
+          .totals { background: linear-gradient(135deg, #F8FAFC, #EEF2FF); border-radius: 12px; padding: 25px; margin-left: auto; width: 320px; }
+          .total-row { display: flex; justify-content: space-between; padding: 10px 0; }
+          .grand-total { font-size: 22px; font-weight: 700; color: ${style.primaryColor}; border-top: 2px solid ${style.primaryColor}; margin-top: 15px; padding-top: 15px; }
+          .payment-box { background: linear-gradient(135deg, #FEF3C7, #FDE68A); border-radius: 12px; padding: 25px; margin-top: 30px; }
+          .payment-title { font-size: 16px; font-weight: 700; color: #92400E; margin-bottom: 15px; }
+          .footer { text-align: center; padding: 30px; color: #64748B; font-size: 13px; }
+        </style>
+      </head>
+      <body>
+        <div class="header-bar">
+          <div class="header-content">
+            <div class="logo-section">
+              ${logoHtml ? `<div class="logo">${logoHtml}</div>` : ''}
+              <div class="company-name">${user?.business_name || 'Your Business'}</div>
+            </div>
+            <div class="document-badge">
+              <div class="document-type">${doc.document_type}</div>
+              <div class="document-number">#${doc.document_number}</div>
+            </div>
+          </div>
+        </div>
+        <div class="content">
+          <div class="info-cards">
+            <div class="info-card">
+              <div class="info-label">Bill To</div>
+              <div class="info-value">${doc.client_name}</div>
+              <div class="info-sub">${doc.client_company || ''}</div>
+            </div>
+            <div class="info-card">
+              <div class="info-label">Issue Date</div>
+              <div class="info-value">${doc.issue_date}</div>
+            </div>
+            ${doc.due_date ? `<div class="info-card"><div class="info-label">Due Date</div><div class="info-value">${doc.due_date}</div></div>` : ''}
+          </div>
+          <table>
+            <thead><tr><th>Description</th><th style="text-align:center">Qty</th><th style="text-align:right">Rate</th><th style="text-align:right">Amount</th></tr></thead>
+            <tbody>${lineItemsHtml}</tbody>
+          </table>
+          <div class="totals">
+            <div class="total-row"><span>Subtotal</span><span>$${doc.subtotal.toFixed(2)}</span></div>
+            <div class="total-row"><span>Tax (${doc.tax_rate}%)</span><span>$${doc.tax_amount.toFixed(2)}</span></div>
+            <div class="total-row grand-total"><span>Total Due</span><span>$${doc.total.toFixed(2)} CAD</span></div>
+          </div>
+          ${paymentMethods.length > 0 ? `<div class="payment-box"><div class="payment-title">Payment Options</div>${paymentMethods.join('')}</div>` : ''}
+        </div>
+        <div class="footer">Thank you for your business! • Generated with Invoice Buddy</div>
+      </body>
+      </html>
+    `;
+  }
+
+  // Classic layout (default)
 
   return `
     <!DOCTYPE html>
@@ -193,6 +382,7 @@ const generatePdfHtml = (
     <body>
       <div class="header">
         <div class="company-info">
+          ${logoHtml ? `<div style="margin-bottom: 15px;">${logoHtml}</div>` : ''}
           <div class="company-name">${user?.business_name || 'Your Business'}</div>
           <div class="company-details">
             ${user?.business_address ? `<p>${user.business_address}</p>` : ''}
@@ -294,6 +484,10 @@ export default function DocumentBuilderScreen() {
   const [clients, setClients] = useState<Client[]>([]);
   const [showClientPicker, setShowClientPicker] = useState(false);
   const [showPreview, setShowPreview] = useState(false);
+  const [showLayoutPicker, setShowLayoutPicker] = useState(false);
+  const [selectedLayout, setSelectedLayout] = useState<LayoutType>('classic');
+  const [customLogo, setCustomLogo] = useState<string | undefined>(user?.business_logo);
+  const { updateUser } = useAuthStore();
   
   const [document, setDocument] = useState<DocumentCreate>({
     document_type: initialType,
@@ -490,7 +684,7 @@ export default function DocumentBuilderScreen() {
 
   const handleGeneratePdf = async () => {
     try {
-      const html = generatePdfHtml(document, user);
+      const html = generatePdfHtml(document, user, selectedLayout, customLogo);
       const { uri } = await Print.printToFileAsync({ html });
       
       if (await Sharing.isAvailableAsync()) {
@@ -509,12 +703,37 @@ export default function DocumentBuilderScreen() {
 
   const handlePreview = async () => {
     try {
-      const html = generatePdfHtml(document, user);
+      const html = generatePdfHtml(document, user, selectedLayout, customLogo);
       await Print.printAsync({ html });
     } catch (error) {
       console.error('Preview error:', error);
       Alert.alert('Error', 'Failed to preview document');
     }
+  };
+
+  const handlePickLogo = async () => {
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ImagePicker.MediaTypeOptions.Images,
+      allowsEditing: true,
+      aspect: [3, 1],
+      quality: 0.5,
+      base64: true,
+    });
+
+    if (!result.canceled && result.assets[0].base64) {
+      setCustomLogo(result.assets[0].base64);
+      // Also save to user profile
+      try {
+        await userApi.update({ business_logo: result.assets[0].base64 });
+        updateUser({ business_logo: result.assets[0].base64 });
+      } catch (error) {
+        console.error('Failed to save logo:', error);
+      }
+    }
+  };
+
+  const handleRemoveLogo = () => {
+    setCustomLogo(undefined);
   };
 
   const formatCurrency = (amount: number) => {
@@ -597,6 +816,82 @@ export default function DocumentBuilderScreen() {
               </TouchableOpacity>
             ))}
           </View>
+
+          {/* Customization Section - Logo & Layout */}
+          <View style={styles.customizationSection}>
+            {/* Logo Upload */}
+            <View style={styles.logoSection}>
+              <Text style={styles.sectionTitle}>Business Logo</Text>
+              <TouchableOpacity 
+                style={styles.logoContainer}
+                onPress={handlePickLogo}
+              >
+                {customLogo ? (
+                  <View style={styles.logoPreview}>
+                    <Image 
+                      source={{ uri: `data:image/png;base64,${customLogo}` }} 
+                      style={styles.logoImage}
+                      resizeMode="contain"
+                    />
+                    <TouchableOpacity 
+                      style={styles.removeLogoBtn}
+                      onPress={handleRemoveLogo}
+                    >
+                      <Ionicons name="close-circle" size={22} color={COLORS.error} />
+                    </TouchableOpacity>
+                  </View>
+                ) : (
+                  <View style={styles.uploadPrompt}>
+                    <Ionicons name="image-outline" size={32} color={COLORS.primary} />
+                    <Text style={styles.uploadText}>Tap to upload logo</Text>
+                  </View>
+                )}
+              </TouchableOpacity>
+            </View>
+
+            {/* Layout Selector */}
+            <View style={styles.layoutSection}>
+              <Text style={styles.sectionTitle}>Template Style</Text>
+              <View style={styles.layoutOptions}>
+                {LAYOUTS.map((layout) => (
+                  <TouchableOpacity
+                    key={layout.id}
+                    style={[
+                      styles.layoutOption,
+                      selectedLayout === layout.id && styles.layoutOptionSelected
+                    ]}
+                    onPress={() => setSelectedLayout(layout.id)}
+                  >
+                    <View style={[
+                      styles.layoutPreviewBox,
+                      selectedLayout === layout.id && styles.layoutPreviewBoxSelected
+                    ]}>
+                      <View style={[
+                        styles.layoutLine,
+                        layout.id === 'modern' && styles.layoutLineModern,
+                        layout.id === 'minimal' && styles.layoutLineMinimal
+                      ]} />
+                      <View style={[styles.layoutLine, styles.layoutLineShort]} />
+                      <View style={[styles.layoutLine, styles.layoutLineShort]} />
+                    </View>
+                    <Text style={[
+                      styles.layoutName,
+                      selectedLayout === layout.id && styles.layoutNameSelected
+                    ]}>{layout.name}</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            </View>
+          </View>
+
+          {/* Quick Preview Button */}
+          <TouchableOpacity 
+            style={styles.previewButton}
+            onPress={handlePreview}
+          >
+            <Ionicons name="eye-outline" size={20} color={COLORS.primary} />
+            <Text style={styles.previewButtonText}>Preview PDF</Text>
+          </TouchableOpacity>
 
           {/* Document Info */}
           <View style={styles.section}>
@@ -1215,5 +1510,118 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: COLORS.textSecondary,
     marginTop: 2,
+  },
+  // New styles for logo and layout
+  customizationSection: {
+    marginBottom: 20,
+  },
+  logoSection: {
+    marginBottom: 16,
+  },
+  logoContainer: {
+    backgroundColor: COLORS.cardBg,
+    borderRadius: 12,
+    borderWidth: 2,
+    borderStyle: 'dashed',
+    borderColor: COLORS.border,
+    overflow: 'hidden',
+  },
+  logoPreview: {
+    position: 'relative',
+    padding: 16,
+    alignItems: 'center',
+  },
+  logoImage: {
+    width: 150,
+    height: 60,
+  },
+  removeLogoBtn: {
+    position: 'absolute',
+    top: 8,
+    right: 8,
+  },
+  uploadPrompt: {
+    padding: 24,
+    alignItems: 'center',
+    gap: 8,
+  },
+  uploadText: {
+    fontSize: 14,
+    color: COLORS.primary,
+  },
+  layoutSection: {
+    marginBottom: 8,
+  },
+  layoutOptions: {
+    flexDirection: 'row',
+    gap: 12,
+  },
+  layoutOption: {
+    flex: 1,
+    alignItems: 'center',
+    padding: 12,
+    borderRadius: 12,
+    backgroundColor: COLORS.cardBg,
+    borderWidth: 2,
+    borderColor: 'transparent',
+  },
+  layoutOptionSelected: {
+    borderColor: COLORS.primary,
+    backgroundColor: COLORS.primary + '08',
+  },
+  layoutPreviewBox: {
+    width: '100%',
+    height: 50,
+    backgroundColor: COLORS.background,
+    borderRadius: 6,
+    padding: 8,
+    justifyContent: 'center',
+    gap: 4,
+    marginBottom: 8,
+  },
+  layoutPreviewBoxSelected: {
+    backgroundColor: COLORS.primary + '10',
+  },
+  layoutLine: {
+    height: 4,
+    backgroundColor: COLORS.primary,
+    borderRadius: 2,
+    width: '100%',
+  },
+  layoutLineModern: {
+    backgroundColor: '#2563EB',
+  },
+  layoutLineMinimal: {
+    backgroundColor: '#374151',
+    height: 2,
+  },
+  layoutLineShort: {
+    width: '60%',
+    height: 3,
+    backgroundColor: COLORS.border,
+  },
+  layoutName: {
+    fontSize: 13,
+    fontWeight: '500',
+    color: COLORS.textSecondary,
+  },
+  layoutNameSelected: {
+    color: COLORS.primary,
+    fontWeight: '600',
+  },
+  previewButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: COLORS.primary + '10',
+    borderRadius: 12,
+    paddingVertical: 14,
+    marginBottom: 20,
+    gap: 8,
+  },
+  previewButtonText: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: COLORS.primary,
   },
 });
