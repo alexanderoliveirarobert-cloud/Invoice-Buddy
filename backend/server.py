@@ -4,24 +4,34 @@ from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
 import os
+import re
 import logging
 from pathlib import Path
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, validator
 from typing import List, Optional
 import uuid
 from datetime import datetime, timezone, timedelta
 import httpx
+from collections import defaultdict
+import time
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
 
-# MongoDB connection
+# MongoDB connection with production pool settings
 mongo_url = os.environ['MONGO_URL']
-client = AsyncIOMotorClient(mongo_url)
-db = client[os.environ.get('DB_NAME', 'invoice_buddy')]
+client = AsyncIOMotorClient(
+    mongo_url,
+    maxPoolSize=50,
+    minPoolSize=5,
+    maxIdleTimeMS=30000,
+    connectTimeoutMS=5000,
+    serverSelectionTimeoutMS=5000,
+)
+db = client[os.environ['DB_NAME']]
 
-# Create the main app without a prefix
-app = FastAPI(title="Invoice Buddy API")
+# Create the main app
+app = FastAPI(title="Invoice Buddy API", docs_url=None, redoc_url=None)
 
 # Create a router with the /api prefix
 api_router = APIRouter(prefix="/api")
@@ -33,9 +43,96 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
-# ============== Pydantic Models ==============
+# ============== Constants ==============
+MAX_STRING_LENGTH = 500
+MAX_NOTES_LENGTH = 2000
+MAX_BASE64_LENGTH = 5 * 1024 * 1024  # 5MB
+MAX_LINE_ITEMS = 100
+MAX_EXPENSES = 200
+MAX_DETAIL_ITEMS = 20
+VALID_DOC_TYPES = {"invoice", "estimate", "quote"}
+VALID_STATUSES = {"draft", "sent", "paid", "overdue"}
+VALID_PROVINCES = {"AB", "BC", "MB", "NB", "NL", "NS", "NT", "NU", "ON", "PE", "QC", "SK", "YT"}
 
-# User Models
+# ============== Rate Limiting ==============
+rate_limit_store: dict = defaultdict(list)
+RATE_LIMIT_WINDOW = 60  # seconds
+RATE_LIMIT_MAX = 120  # requests per window
+
+def check_rate_limit(client_ip: str):
+    now = time.time()
+    # Clean old entries
+    rate_limit_store[client_ip] = [t for t in rate_limit_store[client_ip] if now - t < RATE_LIMIT_WINDOW]
+    if len(rate_limit_store[client_ip]) >= RATE_LIMIT_MAX:
+        raise HTTPException(status_code=429, detail="Too many requests. Please try again later.")
+    rate_limit_store[client_ip].append(now)
+    # Periodic cleanup of stale IPs (every ~1000 entries)
+    if len(rate_limit_store) > 10000:
+        stale = [k for k, v in rate_limit_store.items() if not v or now - v[-1] > RATE_LIMIT_WINDOW * 2]
+        for k in stale:
+            del rate_limit_store[k]
+
+def escape_regex(text: str) -> str:
+    """Escape special regex characters in user input"""
+    return re.escape(text)
+
+# ============== Global Error Handler ==============
+@app.middleware("http")
+async def error_handling_middleware(request: Request, call_next):
+    # Rate limiting
+    client_ip = request.headers.get("x-forwarded-for", request.client.host if request.client else "unknown").split(",")[0].strip()
+    try:
+        check_rate_limit(client_ip)
+    except HTTPException as e:
+        return JSONResponse(status_code=e.status_code, content={"detail": e.detail})
+
+    try:
+        response = await call_next(request)
+        return response
+    except Exception as e:
+        logger.error(f"Unhandled error: {type(e).__name__}: {e}", exc_info=True)
+        return JSONResponse(
+            status_code=500,
+            content={"detail": "An internal error occurred. Please try again."}
+        )
+
+# ============== Database Indexes ==============
+async def create_indexes():
+    """Create database indexes for production performance"""
+    try:
+        # Users
+        await db.users.create_index("user_id", unique=True)
+        await db.users.create_index("email", unique=True)
+
+        # Sessions - with TTL auto-cleanup
+        await db.user_sessions.create_index("session_token", unique=True)
+        await db.user_sessions.create_index("user_id")
+        await db.user_sessions.create_index("expires_at", expireAfterSeconds=0)
+
+        # Clients
+        await db.clients.create_index([("user_id", 1), ("client_id", 1)], unique=True)
+        await db.clients.create_index([("user_id", 1), ("is_archived", 1), ("created_at", -1)])
+
+        # Documents
+        await db.documents.create_index([("user_id", 1), ("document_id", 1)], unique=True)
+        await db.documents.create_index([("user_id", 1), ("document_type", 1), ("created_at", -1)])
+        await db.documents.create_index([("user_id", 1), ("status", 1)])
+        await db.documents.create_index([("user_id", 1), ("document_type", 1), ("document_number", -1)])
+
+        # Receipts
+        await db.receipts.create_index([("user_id", 1), ("receipt_id", 1)], unique=True)
+        await db.receipts.create_index([("user_id", 1), ("created_at", -1)])
+
+        # Profit Calculations
+        await db.profit_calculations.create_index([("user_id", 1), ("calculation_id", 1)], unique=True)
+        await db.profit_calculations.create_index([("user_id", 1), ("updated_at", -1)])
+
+        logger.info("Database indexes created successfully")
+    except Exception as e:
+        logger.error(f"Error creating indexes: {e}")
+
+# ============== Pydantic Models with Validation ==============
+
 class User(BaseModel):
     user_id: str
     email: str
@@ -46,8 +143,8 @@ class User(BaseModel):
     business_phone: Optional[str] = None
     business_email: Optional[str] = None
     business_website: Optional[str] = None
-    business_logo: Optional[str] = None  # Base64 encoded
-    default_tax_rate: float = 13.0  # Default Ontario HST
+    business_logo: Optional[str] = None
+    default_tax_rate: float = 13.0
     province: str = "ON"
     default_terms: Optional[str] = None
     default_payment_instructions: Optional[str] = None
@@ -65,40 +162,52 @@ class User(BaseModel):
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
 class UserUpdate(BaseModel):
-    business_name: Optional[str] = None
-    business_address: Optional[str] = None
-    business_phone: Optional[str] = None
-    business_email: Optional[str] = None
-    business_website: Optional[str] = None
+    business_name: Optional[str] = Field(None, max_length=MAX_STRING_LENGTH)
+    business_address: Optional[str] = Field(None, max_length=MAX_STRING_LENGTH)
+    business_phone: Optional[str] = Field(None, max_length=50)
+    business_email: Optional[str] = Field(None, max_length=MAX_STRING_LENGTH)
+    business_website: Optional[str] = Field(None, max_length=MAX_STRING_LENGTH)
     business_logo: Optional[str] = None
-    default_tax_rate: Optional[float] = None
+    default_tax_rate: Optional[float] = Field(None, ge=0, le=100)
     province: Optional[str] = None
-    default_terms: Optional[str] = None
-    default_payment_instructions: Optional[str] = None
+    default_terms: Optional[str] = Field(None, max_length=MAX_NOTES_LENGTH)
+    default_payment_instructions: Optional[str] = Field(None, max_length=MAX_NOTES_LENGTH)
     stripe_connected: Optional[bool] = None
-    paypal_email: Optional[str] = None
-    interac_email: Optional[str] = None
-    interac_question: Optional[str] = None
-    interac_answer: Optional[str] = None
-    work_type: Optional[str] = None
-    current_invoicing_method: Optional[str] = None
-    invoices_per_month: Optional[str] = None
+    paypal_email: Optional[str] = Field(None, max_length=MAX_STRING_LENGTH)
+    interac_email: Optional[str] = Field(None, max_length=MAX_STRING_LENGTH)
+    interac_question: Optional[str] = Field(None, max_length=MAX_STRING_LENGTH)
+    interac_answer: Optional[str] = Field(None, max_length=MAX_STRING_LENGTH)
+    work_type: Optional[str] = Field(None, max_length=100)
+    current_invoicing_method: Optional[str] = Field(None, max_length=100)
+    invoices_per_month: Optional[str] = Field(None, max_length=50)
     onboarding_completed: Optional[bool] = None
 
+    @validator('business_logo')
+    def validate_logo_size(cls, v):
+        if v and len(v) > MAX_BASE64_LENGTH:
+            raise ValueError(f'Logo must be under {MAX_BASE64_LENGTH // (1024*1024)}MB')
+        return v
+
+    @validator('province')
+    def validate_province(cls, v):
+        if v and v not in VALID_PROVINCES:
+            raise ValueError(f'Invalid province. Must be one of: {", ".join(sorted(VALID_PROVINCES))}')
+        return v
+
 class OnboardingData(BaseModel):
-    work_type: str
-    current_invoicing_method: str
-    invoices_per_month: str
-    business_name: Optional[str] = None
+    work_type: str = Field(..., max_length=100)
+    current_invoicing_method: str = Field(..., max_length=100)
+    invoices_per_month: str = Field(..., max_length=50)
+    business_name: Optional[str] = Field(None, max_length=MAX_STRING_LENGTH)
 
 # Client Models
 class ClientBase(BaseModel):
-    name: str
-    company: Optional[str] = None
-    email: Optional[str] = None
-    phone: Optional[str] = None
-    billing_address: Optional[str] = None
-    notes: Optional[str] = None
+    name: str = Field(..., min_length=1, max_length=MAX_STRING_LENGTH)
+    company: Optional[str] = Field(None, max_length=MAX_STRING_LENGTH)
+    email: Optional[str] = Field(None, max_length=MAX_STRING_LENGTH)
+    phone: Optional[str] = Field(None, max_length=50)
+    billing_address: Optional[str] = Field(None, max_length=MAX_STRING_LENGTH)
+    notes: Optional[str] = Field(None, max_length=MAX_NOTES_LENGTH)
 
 class ClientCreate(ClientBase):
     pass
@@ -114,32 +223,58 @@ class Client(ClientBase):
 
 # Line Item Model
 class LineItem(BaseModel):
-    description: str
-    details: Optional[List[str]] = None  # Bullet list details for the item
-    quantity: float = 1.0
-    unit_price: float = 0.0
-    total: float = 0.0
+    description: str = Field(..., max_length=MAX_STRING_LENGTH)
+    details: Optional[List[str]] = None
+    quantity: float = Field(1.0, ge=0, le=999999)
+    unit_price: float = Field(0.0, ge=0, le=99999999)
+    total: float = Field(0.0, ge=0, le=99999999)
+
+    @validator('details')
+    def validate_details(cls, v):
+        if v and len(v) > MAX_DETAIL_ITEMS:
+            raise ValueError(f'Maximum {MAX_DETAIL_ITEMS} detail items allowed')
+        if v:
+            v = [d[:MAX_STRING_LENGTH] for d in v]
+        return v
 
 # Invoice/Estimate Models
 class DocumentBase(BaseModel):
-    document_type: str = "invoice"  # invoice, estimate, quote
-    document_number: str
-    client_id: str
-    client_name: str
-    client_company: Optional[str] = None
-    client_email: Optional[str] = None
-    client_address: Optional[str] = None
-    issue_date: str
-    due_date: Optional[str] = None
+    document_type: str = "invoice"
+    document_number: str = Field(..., max_length=50)
+    client_id: str = Field(..., max_length=100)
+    client_name: str = Field(..., max_length=MAX_STRING_LENGTH)
+    client_company: Optional[str] = Field(None, max_length=MAX_STRING_LENGTH)
+    client_email: Optional[str] = Field(None, max_length=MAX_STRING_LENGTH)
+    client_address: Optional[str] = Field(None, max_length=MAX_STRING_LENGTH)
+    issue_date: str = Field(..., max_length=20)
+    due_date: Optional[str] = Field(None, max_length=20)
     line_items: List[LineItem] = []
-    subtotal: float = 0.0
-    tax_rate: float = 13.0
-    tax_amount: float = 0.0
-    total: float = 0.0
-    notes: Optional[str] = None
-    terms: Optional[str] = None
-    payment_instructions: Optional[str] = None
-    status: str = "draft"  # draft, sent, paid, overdue
+    subtotal: float = Field(0.0, ge=0, le=99999999)
+    tax_rate: float = Field(13.0, ge=0, le=100)
+    tax_amount: float = Field(0.0, ge=0, le=99999999)
+    total: float = Field(0.0, ge=0, le=99999999)
+    notes: Optional[str] = Field(None, max_length=MAX_NOTES_LENGTH)
+    terms: Optional[str] = Field(None, max_length=MAX_NOTES_LENGTH)
+    payment_instructions: Optional[str] = Field(None, max_length=MAX_NOTES_LENGTH)
+    status: str = "draft"
+
+    @validator('document_type')
+    def validate_doc_type(cls, v):
+        if v not in VALID_DOC_TYPES:
+            raise ValueError(f'Invalid document type. Must be one of: {", ".join(VALID_DOC_TYPES)}')
+        return v
+
+    @validator('status')
+    def validate_status(cls, v):
+        if v not in VALID_STATUSES:
+            raise ValueError(f'Invalid status. Must be one of: {", ".join(VALID_STATUSES)}')
+        return v
+
+    @validator('line_items')
+    def validate_line_items_count(cls, v):
+        if len(v) > MAX_LINE_ITEMS:
+            raise ValueError(f'Maximum {MAX_LINE_ITEMS} line items allowed')
+        return v
 
 class DocumentCreate(DocumentBase):
     pass
@@ -152,14 +287,20 @@ class Document(DocumentBase):
 
 # Receipt Models
 class ReceiptBase(BaseModel):
-    vendor_name: Optional[str] = None
-    date: Optional[str] = None
-    total_amount: Optional[float] = None
-    line_items: Optional[str] = None
-    client_id: Optional[str] = None
-    project_tag: Optional[str] = None
-    notes: Optional[str] = None
+    vendor_name: Optional[str] = Field(None, max_length=MAX_STRING_LENGTH)
+    date: Optional[str] = Field(None, max_length=20)
+    total_amount: Optional[float] = Field(None, ge=0, le=99999999)
+    line_items: Optional[str] = Field(None, max_length=MAX_NOTES_LENGTH)
+    client_id: Optional[str] = Field(None, max_length=100)
+    project_tag: Optional[str] = Field(None, max_length=100)
+    notes: Optional[str] = Field(None, max_length=MAX_NOTES_LENGTH)
     image_base64: Optional[str] = None
+
+    @validator('image_base64')
+    def validate_image_size(cls, v):
+        if v and len(v) > MAX_BASE64_LENGTH:
+            raise ValueError(f'Image must be under {MAX_BASE64_LENGTH // (1024*1024)}MB')
+        return v
 
 class ReceiptCreate(ReceiptBase):
     pass
@@ -176,6 +317,36 @@ class UserSession(BaseModel):
     expires_at: datetime
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
+# Profit Calculation Models
+class ExpenseItem(BaseModel):
+    name: str = Field(..., max_length=MAX_STRING_LENGTH)
+    amount: float = Field(..., ge=0, le=99999999)
+
+class ProfitCalculationBase(BaseModel):
+    invoice_id: str = Field(..., max_length=100)
+    invoice_number: str = Field(..., max_length=50)
+    client_name: str = Field(..., max_length=MAX_STRING_LENGTH)
+    revenue: float = Field(0.0, ge=0, le=99999999)
+    expenses: List[ExpenseItem] = []
+    total_expenses: float = Field(0.0, ge=0, le=99999999)
+    net_profit: float = Field(0.0, ge=-99999999, le=99999999)
+    profit_percentage: float = Field(0.0, ge=-1000, le=100)
+
+    @validator('expenses')
+    def validate_expenses_count(cls, v):
+        if len(v) > MAX_EXPENSES:
+            raise ValueError(f'Maximum {MAX_EXPENSES} expenses allowed')
+        return v
+
+class ProfitCalculationCreate(ProfitCalculationBase):
+    pass
+
+class ProfitCalculation(ProfitCalculationBase):
+    calculation_id: str
+    user_id: str
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    updated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
 # ============== Authentication ==============
 
 async def get_current_user(request: Request) -> User:
@@ -189,7 +360,10 @@ async def get_current_user(request: Request) -> User:
     if not session_token:
         raise HTTPException(status_code=401, detail="Not authenticated")
     
-    # Find session
+    # Validate token format
+    if len(session_token) > 200:
+        raise HTTPException(status_code=401, detail="Invalid session")
+    
     session_doc = await db.user_sessions.find_one(
         {"session_token": session_token},
         {"_id": 0}
@@ -197,16 +371,16 @@ async def get_current_user(request: Request) -> User:
     if not session_doc:
         raise HTTPException(status_code=401, detail="Invalid session")
     
-    # Check expiry
     expires_at = session_doc["expires_at"]
     if isinstance(expires_at, str):
         expires_at = datetime.fromisoformat(expires_at)
     if expires_at.tzinfo is None:
         expires_at = expires_at.replace(tzinfo=timezone.utc)
     if expires_at < datetime.now(timezone.utc):
+        # Clean up expired session
+        await db.user_sessions.delete_one({"session_token": session_token})
         raise HTTPException(status_code=401, detail="Session expired")
     
-    # Get user
     user_doc = await db.users.find_one(
         {"user_id": session_doc["user_id"]},
         {"_id": 0}
@@ -227,10 +401,12 @@ async def create_session(request: Request, response: Response):
     if not session_id:
         raise HTTPException(status_code=400, detail="session_id required")
     
-    # Call Emergent Auth to get user data
-    async with httpx.AsyncClient() as client:
+    if len(str(session_id)) > 500:
+        raise HTTPException(status_code=400, detail="Invalid session_id")
+    
+    async with httpx.AsyncClient(timeout=10.0) as http_client:
         try:
-            auth_response = await client.get(
+            auth_response = await http_client.get(
                 "https://demobackend.emergentagent.com/auth/v1/env/oauth/session-data",
                 headers={"X-Session-ID": session_id}
             )
@@ -238,6 +414,10 @@ async def create_session(request: Request, response: Response):
                 raise HTTPException(status_code=401, detail="Invalid session_id")
             
             auth_data = auth_response.json()
+        except httpx.TimeoutException:
+            raise HTTPException(status_code=503, detail="Authentication service temporarily unavailable")
+        except HTTPException:
+            raise
         except Exception as e:
             logger.error(f"Auth error: {e}")
             raise HTTPException(status_code=401, detail="Authentication failed")
@@ -245,7 +425,6 @@ async def create_session(request: Request, response: Response):
     user_id = f"user_{uuid.uuid4().hex[:12]}"
     session_token = auth_data.get("session_token", f"session_{uuid.uuid4().hex}")
     
-    # Check if user exists
     existing_user = await db.users.find_one(
         {"email": auth_data["email"]},
         {"_id": 0}
@@ -253,7 +432,6 @@ async def create_session(request: Request, response: Response):
     
     if existing_user:
         user_id = existing_user["user_id"]
-        # Update user info if needed
         await db.users.update_one(
             {"user_id": user_id},
             {"$set": {
@@ -262,7 +440,6 @@ async def create_session(request: Request, response: Response):
             }}
         )
     else:
-        # Create new user
         new_user = User(
             user_id=user_id,
             email=auth_data["email"],
@@ -271,7 +448,6 @@ async def create_session(request: Request, response: Response):
         )
         await db.users.insert_one(new_user.dict())
     
-    # Create session
     expires_at = datetime.now(timezone.utc) + timedelta(days=7)
     session = UserSession(
         user_id=user_id,
@@ -279,11 +455,9 @@ async def create_session(request: Request, response: Response):
         expires_at=expires_at
     )
     
-    # Delete old sessions for this user
     await db.user_sessions.delete_many({"user_id": user_id})
     await db.user_sessions.insert_one(session.dict())
     
-    # Set cookie
     response.set_cookie(
         key="session_token",
         value=session_token,
@@ -294,10 +468,8 @@ async def create_session(request: Request, response: Response):
         max_age=7 * 24 * 60 * 60
     )
     
-    # Get full user data
     user_doc = await db.users.find_one({"user_id": user_id}, {"_id": 0})
     
-    # Return session_token in response for mobile apps that can't use cookies
     return {"success": True, "user": user_doc, "session_token": session_token}
 
 @api_router.get("/auth/me")
@@ -309,6 +481,10 @@ async def get_me(user: User = Depends(get_current_user)):
 async def logout(request: Request, response: Response):
     """Logout user"""
     session_token = request.cookies.get("session_token")
+    if not session_token:
+        auth_header = request.headers.get("Authorization")
+        if auth_header and auth_header.startswith("Bearer "):
+            session_token = auth_header.split(" ")[1]
     if session_token:
         await db.user_sessions.delete_many({"session_token": session_token})
     
@@ -354,14 +530,18 @@ async def complete_onboarding(data: OnboardingData, user: User = Depends(get_cur
 
 # ============== Client Endpoints ==============
 
-@api_router.get("/clients", response_model=List[Client])
+@api_router.get("/clients")
 async def get_clients(
     search: Optional[str] = None,
     archived: Optional[bool] = None,
+    limit: int = 100,
+    skip: int = 0,
     user: User = Depends(get_current_user)
 ):
     """Get all clients for current user"""
-    query = {"user_id": user.user_id}
+    limit = min(limit, 500)
+    skip = max(skip, 0)
+    query: dict = {"user_id": user.user_id}
     
     if archived is not None:
         query["is_archived"] = archived
@@ -369,38 +549,40 @@ async def get_clients(
         query["is_archived"] = False
     
     if search:
+        safe_search = escape_regex(search[:100])
         query["$or"] = [
-            {"name": {"$regex": search, "$options": "i"}},
-            {"company": {"$regex": search, "$options": "i"}},
-            {"email": {"$regex": search, "$options": "i"}}
+            {"name": {"$regex": safe_search, "$options": "i"}},
+            {"company": {"$regex": safe_search, "$options": "i"}},
+            {"email": {"$regex": safe_search, "$options": "i"}}
         ]
     
-    clients = await db.clients.find(query, {"_id": 0}).sort("created_at", -1).to_list(1000)
-    return [Client(**c) for c in clients]
+    clients = await db.clients.find(query, {"_id": 0}).sort("created_at", -1).skip(skip).limit(limit).to_list(limit)
+    return clients
 
-@api_router.get("/clients/{client_id}", response_model=Client)
+@api_router.get("/clients/{client_id}")
 async def get_client(client_id: str, user: User = Depends(get_current_user)):
     """Get single client"""
-    client = await db.clients.find_one(
+    client_doc = await db.clients.find_one(
         {"client_id": client_id, "user_id": user.user_id},
         {"_id": 0}
     )
-    if not client:
+    if not client_doc:
         raise HTTPException(status_code=404, detail="Client not found")
-    return Client(**client)
+    return client_doc
 
-@api_router.post("/clients", response_model=Client)
+@api_router.post("/clients")
 async def create_client(client_data: ClientCreate, user: User = Depends(get_current_user)):
     """Create new client"""
-    client = Client(
+    client_obj = Client(
         client_id=f"client_{uuid.uuid4().hex[:12]}",
         user_id=user.user_id,
         **client_data.dict()
     )
-    await db.clients.insert_one(client.dict())
-    return client
+    await db.clients.insert_one(client_obj.dict())
+    result = client_obj.dict()
+    return result
 
-@api_router.put("/clients/{client_id}", response_model=Client)
+@api_router.put("/clients/{client_id}")
 async def update_client(
     client_id: str,
     client_data: ClientCreate,
@@ -418,11 +600,11 @@ async def update_client(
     if result.matched_count == 0:
         raise HTTPException(status_code=404, detail="Client not found")
     
-    client = await db.clients.find_one(
+    client_doc = await db.clients.find_one(
         {"client_id": client_id, "user_id": user.user_id},
         {"_id": 0}
     )
-    return Client(**client)
+    return client_doc
 
 @api_router.delete("/clients/{client_id}")
 async def delete_client(client_id: str, user: User = Depends(get_current_user)):
@@ -439,33 +621,62 @@ async def delete_client(client_id: str, user: User = Depends(get_current_user)):
 
 # ============== Document (Invoice/Estimate) Endpoints ==============
 
-@api_router.get("/documents", response_model=List[Document])
+@api_router.get("/documents")
 async def get_documents(
     doc_type: Optional[str] = None,
     status: Optional[str] = None,
     search: Optional[str] = None,
+    limit: int = 100,
+    skip: int = 0,
     user: User = Depends(get_current_user)
 ):
     """Get all documents for current user"""
-    query = {"user_id": user.user_id}
+    limit = min(limit, 500)
+    skip = max(skip, 0)
+    query: dict = {"user_id": user.user_id}
     
-    if doc_type:
+    if doc_type and doc_type in VALID_DOC_TYPES:
         query["document_type"] = doc_type
     
-    if status:
+    if status and status in VALID_STATUSES:
         query["status"] = status
     
     if search:
+        safe_search = escape_regex(search[:100])
         query["$or"] = [
-            {"document_number": {"$regex": search, "$options": "i"}},
-            {"client_name": {"$regex": search, "$options": "i"}},
-            {"client_company": {"$regex": search, "$options": "i"}}
+            {"document_number": {"$regex": safe_search, "$options": "i"}},
+            {"client_name": {"$regex": safe_search, "$options": "i"}},
+            {"client_company": {"$regex": safe_search, "$options": "i"}}
         ]
     
-    documents = await db.documents.find(query, {"_id": 0}).sort("created_at", -1).to_list(1000)
-    return [Document(**d) for d in documents]
+    documents = await db.documents.find(query, {"_id": 0}).sort("created_at", -1).skip(skip).limit(limit).to_list(limit)
+    return documents
 
-@api_router.get("/documents/{document_id}", response_model=Document)
+@api_router.get("/documents/next-number/{doc_type}")
+async def get_next_document_number(doc_type: str, user: User = Depends(get_current_user)):
+    """Get next document number"""
+    if doc_type not in VALID_DOC_TYPES:
+        raise HTTPException(status_code=400, detail="Invalid document type")
+
+    prefix = "INV" if doc_type == "invoice" else "EST" if doc_type == "estimate" else "QUO"
+    
+    last_doc = await db.documents.find_one(
+        {"user_id": user.user_id, "document_type": doc_type},
+        {"_id": 0, "document_number": 1},
+        sort=[("document_number", -1)]
+    )
+    
+    if last_doc and last_doc["document_number"].startswith(prefix):
+        try:
+            num = int(last_doc["document_number"].replace(prefix, "")) + 1
+        except ValueError:
+            num = 1
+    else:
+        num = 1
+    
+    return {"next_number": f"{prefix}{num:04d}"}
+
+@api_router.get("/documents/{document_id}")
 async def get_document(document_id: str, user: User = Depends(get_current_user)):
     """Get single document"""
     doc = await db.documents.find_one(
@@ -474,34 +685,11 @@ async def get_document(document_id: str, user: User = Depends(get_current_user))
     )
     if not doc:
         raise HTTPException(status_code=404, detail="Document not found")
-    return Document(**doc)
+    return doc
 
-@api_router.get("/documents/next-number/{doc_type}")
-async def get_next_document_number(doc_type: str, user: User = Depends(get_current_user)):
-    """Get next document number"""
-    prefix = "INV" if doc_type == "invoice" else "EST" if doc_type == "estimate" else "QUO"
-    
-    # Find highest number
-    last_doc = await db.documents.find_one(
-        {"user_id": user.user_id, "document_type": doc_type},
-        {"_id": 0},
-        sort=[("document_number", -1)]
-    )
-    
-    if last_doc and last_doc["document_number"].startswith(prefix):
-        try:
-            num = int(last_doc["document_number"].replace(prefix, "")) + 1
-        except:
-            num = 1
-    else:
-        num = 1
-    
-    return {"next_number": f"{prefix}{num:04d}"}
-
-@api_router.post("/documents", response_model=Document)
+@api_router.post("/documents")
 async def create_document(doc_data: DocumentCreate, user: User = Depends(get_current_user)):
     """Create new document"""
-    # Check invoice limit for free users
     if doc_data.document_type == "invoice" and not user.is_pro:
         if user.invoice_count >= 5:
             raise HTTPException(
@@ -517,14 +705,12 @@ async def create_document(doc_data: DocumentCreate, user: User = Depends(get_cur
     
     await db.documents.insert_one(document.dict())
     
-    # Increment invoice count if it's an invoice
     if doc_data.document_type == "invoice":
         await db.users.update_one(
             {"user_id": user.user_id},
             {"$inc": {"invoice_count": 1}}
         )
         
-        # Update client stats
         if doc_data.client_id:
             await db.clients.update_one(
                 {"client_id": doc_data.client_id, "user_id": user.user_id},
@@ -534,9 +720,10 @@ async def create_document(doc_data: DocumentCreate, user: User = Depends(get_cur
                 }
             )
     
-    return document
+    result = document.dict()
+    return result
 
-@api_router.put("/documents/{document_id}", response_model=Document)
+@api_router.put("/documents/{document_id}")
 async def update_document(
     document_id: str,
     doc_data: DocumentCreate,
@@ -558,7 +745,7 @@ async def update_document(
         {"document_id": document_id, "user_id": user.user_id},
         {"_id": 0}
     )
-    return Document(**doc)
+    return doc
 
 @api_router.put("/documents/{document_id}/status")
 async def update_document_status(
@@ -570,7 +757,7 @@ async def update_document_status(
     body = await request.json()
     new_status = body.get("status")
     
-    if new_status not in ["draft", "sent", "paid", "overdue"]:
+    if new_status not in VALID_STATUSES:
         raise HTTPException(status_code=400, detail="Invalid status")
     
     result = await db.documents.update_one(
@@ -595,7 +782,7 @@ async def delete_document(document_id: str, user: User = Depends(get_current_use
     
     return {"success": True}
 
-@api_router.post("/documents/{document_id}/duplicate", response_model=Document)
+@api_router.post("/documents/{document_id}/duplicate")
 async def duplicate_document(document_id: str, user: User = Depends(get_current_user)):
     """Duplicate a document"""
     original = await db.documents.find_one(
@@ -606,7 +793,6 @@ async def duplicate_document(document_id: str, user: User = Depends(get_current_
     if not original:
         raise HTTPException(status_code=404, detail="Document not found")
     
-    # Get next number
     next_num_response = await get_next_document_number(original["document_type"], user)
     
     new_doc = Document(
@@ -633,27 +819,30 @@ async def duplicate_document(document_id: str, user: User = Depends(get_current_
     )
     
     await db.documents.insert_one(new_doc.dict())
-    return new_doc
+    result = new_doc.dict()
+    return result
 
 # ============== Receipt Endpoints ==============
 
-@api_router.get("/receipts", response_model=List[Receipt])
+@api_router.get("/receipts")
 async def get_receipts(
     client_id: Optional[str] = None,
-    start_date: Optional[str] = None,
-    end_date: Optional[str] = None,
+    limit: int = 100,
+    skip: int = 0,
     user: User = Depends(get_current_user)
 ):
     """Get all receipts for current user"""
-    query = {"user_id": user.user_id}
+    limit = min(limit, 500)
+    skip = max(skip, 0)
+    query: dict = {"user_id": user.user_id}
     
     if client_id:
         query["client_id"] = client_id
     
-    receipts = await db.receipts.find(query, {"_id": 0}).sort("created_at", -1).to_list(1000)
-    return [Receipt(**r) for r in receipts]
+    receipts = await db.receipts.find(query, {"_id": 0}).sort("created_at", -1).skip(skip).limit(limit).to_list(limit)
+    return receipts
 
-@api_router.get("/receipts/{receipt_id}", response_model=Receipt)
+@api_router.get("/receipts/{receipt_id}")
 async def get_receipt(receipt_id: str, user: User = Depends(get_current_user)):
     """Get single receipt"""
     receipt = await db.receipts.find_one(
@@ -662,9 +851,9 @@ async def get_receipt(receipt_id: str, user: User = Depends(get_current_user)):
     )
     if not receipt:
         raise HTTPException(status_code=404, detail="Receipt not found")
-    return Receipt(**receipt)
+    return receipt
 
-@api_router.post("/receipts", response_model=Receipt)
+@api_router.post("/receipts")
 async def create_receipt(receipt_data: ReceiptCreate, user: User = Depends(get_current_user)):
     """Create new receipt"""
     receipt = Receipt(
@@ -673,9 +862,10 @@ async def create_receipt(receipt_data: ReceiptCreate, user: User = Depends(get_c
         **receipt_data.dict()
     )
     await db.receipts.insert_one(receipt.dict())
-    return receipt
+    result = receipt.dict()
+    return result
 
-@api_router.put("/receipts/{receipt_id}", response_model=Receipt)
+@api_router.put("/receipts/{receipt_id}")
 async def update_receipt(
     receipt_id: str,
     receipt_data: ReceiptCreate,
@@ -694,7 +884,7 @@ async def update_receipt(
         {"receipt_id": receipt_id, "user_id": user.user_id},
         {"_id": 0}
     )
-    return Receipt(**receipt)
+    return receipt
 
 @api_router.delete("/receipts/{receipt_id}")
 async def delete_receipt(receipt_id: str, user: User = Depends(get_current_user)):
@@ -713,7 +903,6 @@ async def delete_receipt(receipt_id: str, user: User = Depends(get_current_user)
 @api_router.get("/dashboard/stats")
 async def get_dashboard_stats(user: User = Depends(get_current_user)):
     """Get dashboard statistics"""
-    # Total outstanding (sent but not paid invoices)
     outstanding_pipeline = [
         {"$match": {
             "user_id": user.user_id,
@@ -725,7 +914,6 @@ async def get_dashboard_stats(user: User = Depends(get_current_user)):
     outstanding_result = await db.documents.aggregate(outstanding_pipeline).to_list(1)
     total_outstanding = outstanding_result[0]["total"] if outstanding_result else 0
     
-    # Total paid this month
     now = datetime.now(timezone.utc)
     start_of_month = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
     
@@ -741,13 +929,11 @@ async def get_dashboard_stats(user: User = Depends(get_current_user)):
     paid_result = await db.documents.aggregate(paid_pipeline).to_list(1)
     total_paid_this_month = paid_result[0]["total"] if paid_result else 0
     
-    # Active clients count
     active_clients = await db.clients.count_documents({
         "user_id": user.user_id,
         "is_archived": False
     })
     
-    # Recent activity (last 5 documents)
     recent_docs = await db.documents.find(
         {"user_id": user.user_id},
         {"_id": 0}
@@ -767,8 +953,7 @@ async def get_dashboard_stats(user: User = Depends(get_current_user)):
 
 @api_router.post("/subscription/upgrade")
 async def upgrade_to_pro(user: User = Depends(get_current_user)):
-    """Upgrade user to Pro (mock implementation - would connect to Google Play Billing)"""
-    # In a real implementation, this would verify the purchase with Google Play
+    """Upgrade user to Pro (mock implementation)"""
     await db.users.update_one(
         {"user_id": user.user_id},
         {"$set": {"is_pro": True, "updated_at": datetime.now(timezone.utc)}}
@@ -784,40 +969,21 @@ async def get_subscription_status(user: User = Depends(get_current_user)):
         "invoices_remaining": max(0, 5 - user.invoice_count) if not user.is_pro else None
     }
 
-# ============== Profit Calculation Models ==============
-
-class ExpenseItem(BaseModel):
-    name: str
-    amount: float
-
-class ProfitCalculationBase(BaseModel):
-    invoice_id: str
-    invoice_number: str
-    client_name: str
-    revenue: float
-    expenses: List[ExpenseItem] = []
-    total_expenses: float = 0.0
-    net_profit: float = 0.0
-    profit_percentage: float = 0.0
-
-class ProfitCalculationCreate(ProfitCalculationBase):
-    pass
-
-class ProfitCalculation(ProfitCalculationBase):
-    calculation_id: str
-    user_id: str
-    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
-    updated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
-
 # ============== Profit Calculation Endpoints ==============
 
 @api_router.get("/profit-calculations")
-async def get_profit_calculations(user: User = Depends(get_current_user)):
+async def get_profit_calculations(
+    limit: int = 100,
+    skip: int = 0,
+    user: User = Depends(get_current_user)
+):
     """Get all profit calculations for current user"""
+    limit = min(limit, 500)
+    skip = max(skip, 0)
     calcs = await db.profit_calculations.find(
         {"user_id": user.user_id},
         {"_id": 0}
-    ).sort("updated_at", -1).to_list(1000)
+    ).sort("updated_at", -1).skip(skip).limit(limit).to_list(limit)
     return calcs
 
 @api_router.get("/profit-calculations/{calculation_id}")
@@ -892,6 +1058,10 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+@app.on_event("startup")
+async def startup():
+    await create_indexes()
 
 @app.on_event("shutdown")
 async def shutdown_db_client():
