@@ -18,6 +18,7 @@ import { dashboardApi } from '../../src/utils/api';
 import { DashboardStats, Document } from '../../src/types';
 import { StatusBadge } from '../../src/components/StatusBadge';
 import { LoadingSpinner } from '../../src/components/LoadingSpinner';
+import { Logo } from '../../src/components/Logo';
 
 const { width } = Dimensions.get('window');
 const CARD_WIDTH = (width - 48 - 16) / 2;
@@ -76,7 +77,7 @@ export default function HomeScreen() {
         <View style={styles.header}>
           <View style={styles.headerLeft}>
             <View style={styles.logoContainer}>
-              <Ionicons name="receipt-outline" size={28} color={COLORS.primary} />
+              <Logo size={48} />
             </View>
             <View>
               <Text style={styles.businessName}>{user?.business_name || 'Invoice Buddy'}</Text>

@@ -1,6 +1,7 @@
 import React from 'react';
 import { View, ActivityIndicator, StyleSheet, Text } from 'react-native';
 import { COLORS } from '../utils/constants';
+import { Logo } from './Logo';
 
 interface LoadingSpinnerProps {
   message?: string;
@@ -14,7 +15,8 @@ export const LoadingSpinner: React.FC<LoadingSpinnerProps> = ({
   if (fullScreen) {
     return (
       <View style={styles.fullScreen}>
-        <ActivityIndicator size="large" color={COLORS.primary} />
+        <Logo size={80} />
+        <ActivityIndicator size="large" color={COLORS.primary} style={styles.spinner} />
         {message && <Text style={styles.message}>{message}</Text>}
       </View>
     );
@@ -39,6 +41,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: COLORS.background,
+  },
+  spinner: {
+    marginTop: 20,
   },
   message: {
     marginTop: 12,

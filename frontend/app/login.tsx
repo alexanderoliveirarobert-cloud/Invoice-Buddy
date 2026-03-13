@@ -17,6 +17,7 @@ import { useRouter } from 'expo-router';
 import { COLORS } from '../src/utils/constants';
 import { useAuthStore } from '../src/store/authStore';
 import { authApi, setSessionToken, API_URL } from '../src/utils/api';
+import { Logo } from '../src/components/Logo';
 
 // Required for web browser auth
 WebBrowser.maybeCompleteAuthSession();
@@ -110,7 +111,7 @@ export default function LoginScreen() {
         {/* Logo Section */}
         <View style={styles.logoSection}>
           <View style={styles.logoContainer}>
-            <Ionicons name="receipt-outline" size={64} color={COLORS.primary} />
+            <Logo size={100} />
           </View>
           <Text style={styles.appName}>Invoice Buddy</Text>
           <Text style={styles.tagline}>Professional invoicing for Canadian tradespeople</Text>
