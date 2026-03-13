@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   View,
   Text,
@@ -13,14 +13,12 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { WebView } from 'react-native-webview';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
 import * as ImagePicker from 'expo-image-picker';
 import { COLORS } from '../src/utils/constants';
 import { useAuthStore } from '../src/store/authStore';
-import { documentApi, userApi } from '../src/utils/api';
-import { Document, DocumentCreate } from '../src/types';
+import { DocumentCreate } from '../src/types';
 import { LoadingSpinner } from '../src/components/LoadingSpinner';
 import { ColorPicker } from '../src/components/ColorPicker';
 
@@ -62,115 +60,11 @@ const DEFAULT_COLORS: Record<LayoutType, CustomColors> = {
   creative: { primaryColor: '#EC4899', accentColor: '#8B5CF6', textColor: '#1C1C1E', headerTextColor: '#FFFFFF' },
 };
 
-// Generate preview HTML for the selected template
-const generatePreviewHtml = (
-  doc: DocumentCreate | null,
-  user: any,
-  layout: LayoutType,
-  customLogo?: string,
-  customColors?: CustomColors
-): string => {
-  if (!doc) return '<html><body><p>Loading...</p></body></html>';
-  
-  const colors = customColors || DEFAULT_COLORS[layout];
-  const logoHtml = customLogo || user?.business_logo 
-    ? `<img src="data:image/png;base64,${customLogo || user?.business_logo}" style="max-width: 120px; max-height: 60px; object-fit: contain;" />`
-    : '';
-
-  const lineItemsHtml = doc.line_items?.map((item) => `
-    <tr>
-      <td style="padding: 8px; border-bottom: 1px solid #E5E7EB; font-size: 11px;">${item.description || 'Item'}</td>
-      <td style="padding: 8px; border-bottom: 1px solid #E5E7EB; text-align: right; font-size: 11px;">$${(item.total || 0).toFixed(2)}</td>
-    </tr>
-  `).join('') || '';
-
-  // Simplified preview template
-  return `
-    <!DOCTYPE html>
-    <html>
-    <head>
-      <meta charset="UTF-8">
-      <meta name="viewport" content="width=device-width, initial-scale=0.5">
-      <style>
-        * { box-sizing: border-box; margin: 0; padding: 0; }
-        body { 
-          font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-          font-size: 12px;
-          color: ${colors.textColor};
-          padding: 20px;
-          background: white;
-        }
-        .header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 20px; }
-        .title { font-size: 24px; font-weight: bold; color: ${colors.primaryColor}; }
-        .logo { text-align: right; }
-        .info-row { display: flex; justify-content: space-between; margin-bottom: 15px; font-size: 11px; }
-        .info-col { }
-        .label { color: ${colors.primaryColor}; font-weight: 600; font-size: 10px; text-transform: uppercase; }
-        table { width: 100%; border-collapse: collapse; margin: 15px 0; }
-        th { background: ${colors.primaryColor}; color: ${colors.headerTextColor}; padding: 8px; text-align: left; font-size: 10px; }
-        .totals { margin-top: 15px; }
-        .total-row { display: flex; justify-content: space-between; padding: 5px 0; font-size: 11px; }
-        .total-bar { background: #333; color: white; padding: 10px; display: flex; justify-content: space-between; font-weight: bold; }
-        .payment { margin-top: 15px; font-size: 10px; }
-        .payment-title { font-weight: bold; margin-bottom: 5px; }
-      </style>
-    </head>
-    <body>
-      <div class="header">
-        <div class="title">${doc.document_type?.toUpperCase() || 'INVOICE'}</div>
-        <div class="logo">${logoHtml}</div>
-      </div>
-      
-      <div class="info-row">
-        <div class="info-col">
-          <div class="label">${doc.document_type?.toUpperCase() || 'INVOICE'} FROM:</div>
-          <div><strong>${user?.business_name || 'Your Business'}</strong></div>
-        </div>
-        <div class="info-col">
-          <div class="label">FOR:</div>
-          <div>${doc.client_name || 'Client Name'}</div>
-        </div>
-        <div class="info-col" style="text-align: right;">
-          <div>Number: ${doc.document_number || 'INV-001'}</div>
-          <div>Date: ${doc.issue_date || new Date().toLocaleDateString()}</div>
-        </div>
-      </div>
-
-      <table>
-        <thead>
-          <tr>
-            <th>Description</th>
-            <th style="text-align: right;">Amount</th>
-          </tr>
-        </thead>
-        <tbody>
-          ${lineItemsHtml || '<tr><td colspan="2" style="padding: 8px; text-align: center; color: #999;">No items</td></tr>'}
-        </tbody>
-      </table>
-
-      <div class="totals">
-        <div class="total-row"><span>SUBTOTAL:</span><span>$${(doc.subtotal || 0).toFixed(2)}</span></div>
-        <div class="total-row"><span>TAX:</span><span>$${(doc.tax_amount || 0).toFixed(2)}</span></div>
-        <div class="total-bar"><span>TOTAL</span><span>$${(doc.total || 0).toFixed(2)}</span></div>
-      </div>
-
-      ${doc.payment_instructions ? `
-        <div class="payment">
-          <div class="payment-title">Payment instructions</div>
-          <div>${doc.payment_instructions}</div>
-        </div>
-      ` : ''}
-    </body>
-    </html>
-  `;
-};
-
 export default function PreviewCustomizeScreen() {
   const router = useRouter();
   const params = useLocalSearchParams();
-  const { user, updateUser } = useAuthStore();
+  const { user } = useAuthStore();
   
-  const documentId = params.id as string | undefined;
   const documentDataParam = params.documentData as string | undefined;
   
   const [isLoading, setIsLoading] = useState(true);
@@ -180,8 +74,6 @@ export default function PreviewCustomizeScreen() {
   const [customLogo, setCustomLogo] = useState<string | undefined>(user?.business_logo);
   const [activeTab, setActiveTab] = useState<TabType>('template');
   const [isSatisfied, setIsSatisfied] = useState<boolean | null>(null);
-  
-  const webViewRef = useRef<WebView>(null);
 
   useEffect(() => {
     loadDocument();
@@ -190,16 +82,12 @@ export default function PreviewCustomizeScreen() {
   const loadDocument = async () => {
     try {
       if (documentDataParam) {
-        // Document data passed as parameter
-        const parsedDoc = JSON.parse(documentDataParam);
+        const parsedDoc = JSON.parse(decodeURIComponent(documentDataParam));
         setDocument(parsedDoc);
-      } else if (documentId) {
-        // Fetch document from API
-        const doc = await documentApi.getById(documentId);
-        setDocument(doc);
       }
     } catch (error) {
       console.error('Error loading document:', error);
+      Alert.alert('Error', 'Failed to load document data');
     } finally {
       setIsLoading(false);
     }
@@ -232,9 +120,7 @@ export default function PreviewCustomizeScreen() {
     if (!document) return;
     
     try {
-      // Import the full template generator
-      const { generatePdfHtml } = await import('./document-builder');
-      const html = generatePdfHtml(document, user, selectedLayout, customLogo, customColors);
+      const html = generateSimpleHtml();
       
       if (Platform.OS === 'web') {
         const printWindow = window.open('', '_blank');
@@ -244,10 +130,7 @@ export default function PreviewCustomizeScreen() {
           printWindow.print();
         }
       } else {
-        const { uri } = await Print.printToFileAsync({ html, width: 612, height: 792 });
-        if (await Sharing.isAvailableAsync()) {
-          await Sharing.shareAsync(uri, { mimeType: 'application/pdf' });
-        }
+        await Print.printAsync({ html });
       }
     } catch (error) {
       console.error('Export error:', error);
@@ -255,12 +138,96 @@ export default function PreviewCustomizeScreen() {
     }
   };
 
-  const handleSaveAndContinue = () => {
-    // Return to document builder with selected template settings
-    router.back();
+  const generateSimpleHtml = () => {
+    if (!document) return '';
+    
+    const colors = customColors;
+    const logoHtml = customLogo 
+      ? `<img src="data:image/png;base64,${customLogo}" style="max-width: 120px; max-height: 60px;" />`
+      : '';
+
+    return `
+      <!DOCTYPE html>
+      <html>
+      <head>
+        <meta charset="UTF-8">
+        <style>
+          body { font-family: Arial, sans-serif; padding: 40px; color: ${colors.textColor}; }
+          .header { display: flex; justify-content: space-between; margin-bottom: 30px; }
+          .title { font-size: 32px; font-weight: bold; color: ${colors.primaryColor}; }
+          table { width: 100%; border-collapse: collapse; margin: 20px 0; }
+          th { background: ${colors.primaryColor}; color: ${colors.headerTextColor}; padding: 12px; text-align: left; }
+          td { padding: 12px; border-bottom: 1px solid #ddd; }
+          .total { font-size: 24px; font-weight: bold; color: ${colors.primaryColor}; text-align: right; margin-top: 20px; }
+        </style>
+      </head>
+      <body>
+        <div class="header">
+          <div class="title">${document.document_type?.toUpperCase()}</div>
+          <div>${logoHtml}</div>
+        </div>
+        <p><strong>To:</strong> ${document.client_name}</p>
+        <p><strong>Number:</strong> ${document.document_number}</p>
+        <p><strong>Date:</strong> ${document.issue_date}</p>
+        <table>
+          <thead><tr><th>Description</th><th>Amount</th></tr></thead>
+          <tbody>
+            ${document.line_items?.map(item => `<tr><td>${item.description}</td><td>$${item.total?.toFixed(2)}</td></tr>`).join('') || ''}
+          </tbody>
+        </table>
+        <div class="total">Total: $${document.total?.toFixed(2)}</div>
+      </body>
+      </html>
+    `;
   };
 
-  const previewHtml = generatePreviewHtml(document, user, selectedLayout, customLogo, customColors);
+  const renderPreviewCard = () => {
+    const colors = customColors;
+    
+    return (
+      <View style={[styles.previewCard, { borderTopColor: colors.primaryColor }]}>
+        {/* Mini preview representation */}
+        <View style={styles.previewContent}>
+          <View style={[styles.previewHeader, { backgroundColor: colors.primaryColor }]}>
+            <Text style={[styles.previewTitle, { color: colors.headerTextColor }]}>
+              {document?.document_type?.toUpperCase() || 'INVOICE'}
+            </Text>
+            {customLogo && (
+              <Image 
+                source={{ uri: `data:image/png;base64,${customLogo}` }}
+                style={styles.previewLogo}
+                resizeMode="contain"
+              />
+            )}
+          </View>
+          
+          <View style={styles.previewBody}>
+            <Text style={[styles.previewClientName, { color: colors.textColor }]}>
+              {document?.client_name || 'Client Name'}
+            </Text>
+            <Text style={styles.previewDocNumber}>#{document?.document_number || 'INV-001'}</Text>
+            
+            <View style={styles.previewItems}>
+              {document?.line_items?.slice(0, 2).map((item, index) => (
+                <View key={index} style={styles.previewItemRow}>
+                  <Text style={styles.previewItemText} numberOfLines={1}>{item.description}</Text>
+                  <Text style={styles.previewItemAmount}>${item.total?.toFixed(2)}</Text>
+                </View>
+              ))}
+              {(document?.line_items?.length || 0) > 2 && (
+                <Text style={styles.previewMoreItems}>+{(document?.line_items?.length || 0) - 2} more items</Text>
+              )}
+            </View>
+            
+            <View style={[styles.previewTotalBar, { backgroundColor: colors.primaryColor }]}>
+              <Text style={styles.previewTotalLabel}>TOTAL</Text>
+              <Text style={styles.previewTotalAmount}>${document?.total?.toFixed(2) || '0.00'}</Text>
+            </View>
+          </View>
+        </View>
+      </View>
+    );
+  };
 
   const renderTemplateTab = () => (
     <View style={styles.tabContent}>
@@ -275,7 +242,7 @@ export default function PreviewCustomizeScreen() {
             ]}
             onPress={() => handleLayoutChange(layout.id)}
           >
-            <View style={[styles.templatePreview, { borderColor: layout.color }]}>
+            <View style={[styles.templatePreview, { borderColor: selectedLayout === layout.id ? layout.color : '#E5E7EB' }]}>
               <View style={[styles.templateHeader, { backgroundColor: layout.color }]} />
               <View style={styles.templateLines}>
                 <View style={[styles.templateLine, { backgroundColor: layout.color }]} />
@@ -337,11 +304,6 @@ export default function PreviewCustomizeScreen() {
         color={customColors.accentColor}
         onColorChange={(color) => setCustomColors(prev => ({ ...prev, accentColor: color }))}
       />
-      <ColorPicker
-        label="Text Color"
-        color={customColors.textColor}
-        onColorChange={(color) => setCustomColors(prev => ({ ...prev, textColor: color }))}
-      />
       <TouchableOpacity 
         style={styles.resetColorsBtn}
         onPress={() => setCustomColors(DEFAULT_COLORS[selectedLayout])}
@@ -356,21 +318,14 @@ export default function PreviewCustomizeScreen() {
     <View style={styles.tabContent}>
       <Text style={styles.tabSectionTitle}>Document Options</Text>
       <View style={styles.optionsList}>
-        <TouchableOpacity style={styles.optionItem}>
+        <View style={styles.optionItem}>
           <Ionicons name="document-text-outline" size={22} color={COLORS.primary} />
           <Text style={styles.optionText}>Page Size: Letter</Text>
-          <Ionicons name="chevron-forward" size={18} color={COLORS.textSecondary} />
-        </TouchableOpacity>
-        <TouchableOpacity style={styles.optionItem}>
+        </View>
+        <View style={styles.optionItem}>
           <Ionicons name="text-outline" size={22} color={COLORS.primary} />
           <Text style={styles.optionText}>Font: System Default</Text>
-          <Ionicons name="chevron-forward" size={18} color={COLORS.textSecondary} />
-        </TouchableOpacity>
-        <TouchableOpacity style={styles.optionItem}>
-          <Ionicons name="grid-outline" size={22} color={COLORS.primary} />
-          <Text style={styles.optionText}>Show Grid Lines</Text>
-          <Ionicons name="toggle" size={22} color={COLORS.success} />
-        </TouchableOpacity>
+        </View>
       </View>
     </View>
   );
@@ -422,26 +377,7 @@ export default function PreviewCustomizeScreen() {
 
       {/* Preview Area */}
       <View style={styles.previewContainer}>
-        <View style={styles.previewCard}>
-          <TouchableOpacity style={styles.fullscreenBtn}>
-            <Ionicons name="expand-outline" size={20} color={COLORS.textSecondary} />
-          </TouchableOpacity>
-          {Platform.OS === 'web' ? (
-            <iframe
-              srcDoc={previewHtml}
-              style={{ width: '100%', height: '100%', border: 'none' }}
-            />
-          ) : (
-            <WebView
-              ref={webViewRef}
-              source={{ html: previewHtml }}
-              style={styles.webView}
-              scrollEnabled={true}
-              scalesPageToFit={true}
-              showsVerticalScrollIndicator={false}
-            />
-          )}
-        </View>
+        {renderPreviewCard()}
       </View>
 
       {/* Satisfaction Question */}
@@ -458,7 +394,7 @@ export default function PreviewCustomizeScreen() {
             style={[styles.satisfactionBtn, isSatisfied === false && styles.satisfactionBtnActive]}
             onPress={() => setIsSatisfied(false)}
           >
-            <Ionicons name="chatbubble-outline" size={22} color={isSatisfied === false ? COLORS.danger : COLORS.textSecondary} />
+            <Ionicons name="chatbubble-outline" size={22} color={isSatisfied === false ? COLORS.primary : COLORS.textSecondary} />
           </TouchableOpacity>
         </View>
       </View>
@@ -474,65 +410,26 @@ export default function PreviewCustomizeScreen() {
 
       {/* Bottom Tab Bar */}
       <View style={styles.tabBar}>
-        <TouchableOpacity 
-          style={[styles.tabItem, activeTab === 'template' && styles.tabItemActive]}
-          onPress={() => setActiveTab('template')}
-        >
-          <Ionicons 
-            name={activeTab === 'template' ? 'document' : 'document-outline'} 
-            size={22} 
-            color={activeTab === 'template' ? COLORS.primary : COLORS.textSecondary} 
-          />
-          <Text style={[styles.tabLabel, activeTab === 'template' && styles.tabLabelActive]}>Template</Text>
-        </TouchableOpacity>
-        
-        <TouchableOpacity 
-          style={[styles.tabItem, activeTab === 'logo' && styles.tabItemActive]}
-          onPress={() => setActiveTab('logo')}
-        >
-          <Ionicons 
-            name={activeTab === 'logo' ? 'image' : 'image-outline'} 
-            size={22} 
-            color={activeTab === 'logo' ? COLORS.primary : COLORS.textSecondary} 
-          />
-          <Text style={[styles.tabLabel, activeTab === 'logo' && styles.tabLabelActive]}>Logo</Text>
-        </TouchableOpacity>
-        
-        <TouchableOpacity 
-          style={[styles.tabItem, activeTab === 'color' && styles.tabItemActive]}
-          onPress={() => setActiveTab('color')}
-        >
-          <Ionicons 
-            name={activeTab === 'color' ? 'color-palette' : 'color-palette-outline'} 
-            size={22} 
-            color={activeTab === 'color' ? COLORS.primary : COLORS.textSecondary} 
-          />
-          <Text style={[styles.tabLabel, activeTab === 'color' && styles.tabLabelActive]}>Color</Text>
-        </TouchableOpacity>
-        
-        <TouchableOpacity 
-          style={[styles.tabItem, activeTab === 'options' && styles.tabItemActive]}
-          onPress={() => setActiveTab('options')}
-        >
-          <Ionicons 
-            name={activeTab === 'options' ? 'options' : 'options-outline'} 
-            size={22} 
-            color={activeTab === 'options' ? COLORS.primary : COLORS.textSecondary} 
-          />
-          <Text style={[styles.tabLabel, activeTab === 'options' && styles.tabLabelActive]}>Options</Text>
-        </TouchableOpacity>
-        
-        <TouchableOpacity 
-          style={[styles.tabItem, activeTab === 'info' && styles.tabItemActive]}
-          onPress={() => setActiveTab('info')}
-        >
-          <Ionicons 
-            name={activeTab === 'info' ? 'information-circle' : 'information-circle-outline'} 
-            size={22} 
-            color={activeTab === 'info' ? COLORS.primary : COLORS.textSecondary} 
-          />
-          <Text style={[styles.tabLabel, activeTab === 'info' && styles.tabLabelActive]}>Info</Text>
-        </TouchableOpacity>
+        {[
+          { id: 'template' as TabType, icon: 'document', label: 'Template' },
+          { id: 'logo' as TabType, icon: 'image', label: 'Logo' },
+          { id: 'color' as TabType, icon: 'color-palette', label: 'Color' },
+          { id: 'options' as TabType, icon: 'options', label: 'Options' },
+          { id: 'info' as TabType, icon: 'information-circle', label: 'Info' },
+        ].map((tab) => (
+          <TouchableOpacity 
+            key={tab.id}
+            style={[styles.tabItem, activeTab === tab.id && styles.tabItemActive]}
+            onPress={() => setActiveTab(tab.id)}
+          >
+            <Ionicons 
+              name={activeTab === tab.id ? tab.icon as any : `${tab.icon}-outline` as any} 
+              size={22} 
+              color={activeTab === tab.id ? COLORS.primary : COLORS.textSecondary} 
+            />
+            <Text style={[styles.tabLabel, activeTab === tab.id && styles.tabLabelActive]}>{tab.label}</Text>
+          </TouchableOpacity>
+        ))}
       </View>
     </SafeAreaView>
   );
@@ -566,34 +463,95 @@ const styles = StyleSheet.create({
     borderRadius: 8,
   },
   previewContainer: {
-    flex: 1,
     padding: 16,
-    maxHeight: SCREEN_HEIGHT * 0.42,
+    height: SCREEN_HEIGHT * 0.38,
   },
   previewCard: {
     flex: 1,
-    backgroundColor: '#F5F5F5',
+    backgroundColor: 'white',
     borderRadius: 12,
     overflow: 'hidden',
-    position: 'relative',
-  },
-  fullscreenBtn: {
-    position: 'absolute',
-    top: 8,
-    right: 8,
-    zIndex: 10,
-    backgroundColor: 'white',
-    padding: 6,
-    borderRadius: 6,
+    borderTopWidth: 4,
     shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
+    shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.1,
-    shadowRadius: 2,
-    elevation: 2,
+    shadowRadius: 8,
+    elevation: 4,
   },
-  webView: {
+  previewContent: {
     flex: 1,
-    backgroundColor: 'white',
+  },
+  previewHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    padding: 16,
+  },
+  previewTitle: {
+    fontSize: 20,
+    fontWeight: 'bold',
+  },
+  previewLogo: {
+    width: 50,
+    height: 30,
+  },
+  previewBody: {
+    flex: 1,
+    padding: 16,
+  },
+  previewClientName: {
+    fontSize: 16,
+    fontWeight: '600',
+    marginBottom: 4,
+  },
+  previewDocNumber: {
+    fontSize: 12,
+    color: COLORS.textSecondary,
+    marginBottom: 16,
+  },
+  previewItems: {
+    flex: 1,
+  },
+  previewItemRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    paddingVertical: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F3F4F6',
+  },
+  previewItemText: {
+    flex: 1,
+    fontSize: 13,
+    color: COLORS.text,
+  },
+  previewItemAmount: {
+    fontSize: 13,
+    fontWeight: '500',
+    color: COLORS.text,
+  },
+  previewMoreItems: {
+    fontSize: 12,
+    color: COLORS.textSecondary,
+    textAlign: 'center',
+    paddingTop: 8,
+  },
+  previewTotalBar: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    padding: 12,
+    borderRadius: 8,
+    marginTop: 8,
+  },
+  previewTotalLabel: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: 'white',
+  },
+  previewTotalAmount: {
+    fontSize: 18,
+    fontWeight: 'bold',
+    color: 'white',
   },
   satisfactionRow: {
     flexDirection: 'row',
@@ -621,7 +579,7 @@ const styles = StyleSheet.create({
     borderRadius: 8,
   },
   tabContentContainer: {
-    height: 180,
+    flex: 1,
     borderBottomWidth: 1,
     borderBottomColor: COLORS.border,
   },
@@ -640,45 +598,42 @@ const styles = StyleSheet.create({
     paddingRight: 16,
   },
   templateCard: {
-    width: 100,
+    width: 90,
     alignItems: 'center',
   },
-  templateCardSelected: {
-    
-  },
+  templateCardSelected: {},
   templatePreview: {
-    width: 90,
-    height: 110,
+    width: 80,
+    height: 100,
     backgroundColor: 'white',
     borderRadius: 6,
     borderWidth: 2,
-    borderColor: '#E5E7EB',
     overflow: 'hidden',
     marginBottom: 6,
   },
   templateHeader: {
-    height: 18,
+    height: 16,
   },
   templateLines: {
     flex: 1,
-    padding: 8,
+    padding: 6,
     gap: 4,
   },
   templateLine: {
-    height: 4,
+    height: 3,
     backgroundColor: '#E5E7EB',
     borderRadius: 2,
   },
   templateLineShort: {
     width: '60%',
-    height: 3,
+    height: 2,
   },
   templateFooter: {
     padding: 4,
     alignItems: 'center',
   },
   templateNumber: {
-    fontSize: 10,
+    fontSize: 9,
     color: COLORS.textSecondary,
   },
   templateName: {
@@ -793,9 +748,7 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     gap: 4,
   },
-  tabItemActive: {
-    
-  },
+  tabItemActive: {},
   tabLabel: {
     fontSize: 10,
     color: COLORS.textSecondary,

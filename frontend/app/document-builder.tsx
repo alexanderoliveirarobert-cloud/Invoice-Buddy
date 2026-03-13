@@ -1910,11 +1910,16 @@ ${user?.business_email ? `Email: ${user.business_email}` : ''}
 
   const handlePreview = async () => {
     // Navigate to the preview & customize screen
-    const documentData = JSON.stringify(document);
-    router.push({
-      pathname: '/preview-customize',
-      params: { documentData }
-    });
+    try {
+      const documentData = encodeURIComponent(JSON.stringify(document));
+      router.push({
+        pathname: '/preview-customize',
+        params: { documentData }
+      });
+    } catch (error) {
+      console.error('Preview navigation error:', error);
+      Alert.alert('Error', 'Failed to open preview');
+    }
   };
 
   const handlePickLogo = async () => {
