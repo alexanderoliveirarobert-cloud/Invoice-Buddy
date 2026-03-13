@@ -113,7 +113,7 @@ const DEFAULT_COLORS: Record<LayoutType, CustomColors> = {
   },
 };
 
-const generatePdfHtml = (
+export const generatePdfHtml = (
   doc: DocumentCreate,
   user: any,
   layout: LayoutType = 'classic',
@@ -1909,22 +1909,12 @@ ${user?.business_email ? `Email: ${user.business_email}` : ''}
   };
 
   const handlePreview = async () => {
-    try {
-      const html = generatePdfHtml(document, user, selectedLayout, customLogo, customColors);
-      await Print.printAsync({ html });
-    } catch (error: any) {
-      console.error('Preview error:', error, error?.message);
-      // For Expo Go, try opening in a new way
-      if (Platform.OS !== 'web') {
-        Alert.alert(
-          'Preview Issue',
-          'PDF preview may have limited functionality in Expo Go. For best results, use a production build.',
-          [{ text: 'OK' }]
-        );
-      } else {
-        Alert.alert('Error', 'Failed to preview document');
-      }
-    }
+    // Navigate to the preview & customize screen
+    const documentData = JSON.stringify(document);
+    router.push({
+      pathname: '/preview-customize',
+      params: { documentData }
+    });
   };
 
   const handlePickLogo = async () => {
@@ -2064,87 +2054,6 @@ ${user?.business_email ? `Email: ${user.business_email}` : ''}
                 )}
               </TouchableOpacity>
             </View>
-
-            {/* Layout Selector */}
-            <View style={styles.layoutSection}>
-              <Text style={styles.sectionTitle}>Template Style</Text>
-              <Text style={styles.layoutSubtitle}>Swipe to see all 10 templates</Text>
-              <ScrollView 
-                horizontal 
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.layoutOptionsScroll}
-              >
-                {LAYOUTS.map((layout) => (
-                  <TouchableOpacity
-                    key={layout.id}
-                    style={[
-                      styles.layoutOption,
-                      selectedLayout === layout.id && styles.layoutOptionSelected
-                    ]}
-                    onPress={() => {
-                      setSelectedLayout(layout.id);
-                      setCustomColors(DEFAULT_COLORS[layout.id]);
-                    }}
-                  >
-                    <View style={[
-                      styles.layoutPreviewBox,
-                      selectedLayout === layout.id && styles.layoutPreviewBoxSelected,
-                      { backgroundColor: DEFAULT_COLORS[layout.id].primaryColor + '20' }
-                    ]}>
-                      <View style={[
-                        styles.layoutLine,
-                        { backgroundColor: DEFAULT_COLORS[layout.id].primaryColor }
-                      ]} />
-                      <View style={[styles.layoutLine, styles.layoutLineShort, { backgroundColor: DEFAULT_COLORS[layout.id].primaryColor }]} />
-                      <View style={[styles.layoutLine, styles.layoutLineShort, { backgroundColor: DEFAULT_COLORS[layout.id].accentColor }]} />
-                    </View>
-                    <Text style={[
-                      styles.layoutName,
-                      selectedLayout === layout.id && styles.layoutNameSelected
-                    ]}>{layout.name}</Text>
-                    <Text style={styles.layoutDesc}>{layout.description.split(' ').slice(0, 2).join(' ')}</Text>
-                  </TouchableOpacity>
-                ))}
-              </ScrollView>
-            </View>
-          </View>
-
-          {/* Color Customization Section */}
-          <View style={styles.colorCustomizationSection}>
-            <View style={styles.colorSectionHeader}>
-              <Text style={styles.sectionTitle}>Color Customization</Text>
-              <TouchableOpacity 
-                style={styles.resetColorsBtn}
-                onPress={() => setCustomColors(DEFAULT_COLORS[selectedLayout])}
-              >
-                <Ionicons name="refresh-outline" size={16} color={COLORS.primary} />
-                <Text style={styles.resetColorsText}>Reset</Text>
-              </TouchableOpacity>
-            </View>
-            
-            <Text style={styles.colorSectionSubtitle}>Design Colors</Text>
-            <ColorPicker
-              label="Primary Color (Headers, Titles)"
-              color={customColors.primaryColor}
-              onColorChange={(color) => setCustomColors(prev => ({ ...prev, primaryColor: color }))}
-            />
-            <ColorPicker
-              label="Accent Color (Highlights, Badges)"
-              color={customColors.accentColor}
-              onColorChange={(color) => setCustomColors(prev => ({ ...prev, accentColor: color }))}
-            />
-            
-            <Text style={[styles.colorSectionSubtitle, { marginTop: 16 }]}>Text Colors</Text>
-            <ColorPicker
-              label="Body Text Color"
-              color={customColors.textColor}
-              onColorChange={(color) => setCustomColors(prev => ({ ...prev, textColor: color }))}
-            />
-            <ColorPicker
-              label="Header Text Color"
-              color={customColors.headerTextColor}
-              onColorChange={(color) => setCustomColors(prev => ({ ...prev, headerTextColor: color }))}
-            />
           </View>
 
           {/* Quick Preview Button */}
@@ -2153,7 +2062,7 @@ ${user?.business_email ? `Email: ${user.business_email}` : ''}
             onPress={handlePreview}
           >
             <Ionicons name="eye-outline" size={20} color={COLORS.primary} />
-            <Text style={styles.previewButtonText}>Preview PDF</Text>
+            <Text style={styles.previewButtonText}>Preview & Customize</Text>
           </TouchableOpacity>
 
           {/* Document Info */}
