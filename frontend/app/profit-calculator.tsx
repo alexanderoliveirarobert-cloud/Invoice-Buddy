@@ -138,7 +138,7 @@ export default function ProfitCalculatorScreen() {
   }
 
   return (
-    <SafeAreaView style={styles.container}>
+    <SafeAreaView style={styles.container} data-testid="profit-calculator-screen">
       <KeyboardAvoidingView
         style={{ flex: 1 }}
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
@@ -148,6 +148,7 @@ export default function ProfitCalculatorScreen() {
           <TouchableOpacity 
             style={styles.backButton}
             onPress={() => router.back()}
+            data-testid="profit-calc-back-btn"
           >
             <Ionicons name="arrow-back" size={24} color={COLORS.text} />
           </TouchableOpacity>
@@ -166,6 +167,7 @@ export default function ProfitCalculatorScreen() {
             <TouchableOpacity 
               style={styles.selector}
               onPress={() => setShowInvoicePicker(true)}
+              data-testid="invoice-selector"
             >
               {selectedInvoice ? (
                 <View style={styles.selectedInvoice}>
@@ -196,20 +198,20 @@ export default function ProfitCalculatorScreen() {
             <View style={[styles.summaryCard, styles.revenueCard]}>
               <Ionicons name="trending-up" size={24} color={COLORS.primary} />
               <Text style={styles.summaryLabel}>Total Revenue</Text>
-              <Text style={styles.summaryAmount}>{formatCurrency(revenue)}</Text>
+              <Text style={styles.summaryAmount} data-testid="total-revenue">{formatCurrency(revenue)}</Text>
             </View>
             <View style={styles.summaryRow}>
               <View style={[styles.summaryCard, styles.halfCard, styles.expenseCard]}>
                 <Ionicons name="trending-down" size={20} color={COLORS.error || '#DC2626'} />
                 <Text style={styles.summaryLabelSmall}>Expenses</Text>
-                <Text style={[styles.summaryAmountSmall, { color: COLORS.error || '#DC2626' }]}>
+                <Text style={[styles.summaryAmountSmall, { color: COLORS.error || '#DC2626' }]} data-testid="total-expenses">
                   {formatCurrency(totalExpenses)}
                 </Text>
               </View>
               <View style={[styles.summaryCard, styles.halfCard, styles.profitCard]}>
                 <Ionicons name="wallet" size={20} color={netProfit >= 0 ? COLORS.success : COLORS.error} />
                 <Text style={styles.summaryLabelSmall}>Net Profit</Text>
-                <Text style={[styles.summaryAmountSmall, { color: netProfit >= 0 ? COLORS.success : COLORS.error }]}>
+                <Text style={[styles.summaryAmountSmall, { color: netProfit >= 0 ? COLORS.success : COLORS.error }]} data-testid="net-profit">
                   {formatCurrency(netProfit)}
                 </Text>
               </View>
@@ -255,6 +257,7 @@ export default function ProfitCalculatorScreen() {
               <TouchableOpacity 
                 style={styles.addExpenseButton}
                 onPress={() => setShowAddExpense(true)}
+                data-testid="add-expense-btn"
               >
                 <Ionicons name="add" size={20} color={COLORS.primary} />
                 <Text style={styles.addExpenseText}>Add Expense</Text>
