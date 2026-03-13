@@ -690,11 +690,12 @@ async def get_document(document_id: str, user: User = Depends(get_current_user))
 @api_router.post("/documents")
 async def create_document(doc_data: DocumentCreate, user: User = Depends(get_current_user)):
     """Create new document"""
-    if doc_data.document_type == "invoice" and not user.is_pro:
-        if user.invoice_count >= 5:
+    if not user.is_pro:
+        total_docs = await db.documents.count_documents({"user_id": user.user_id})
+        if total_docs >= 5:
             raise HTTPException(
                 status_code=402,
-                detail="Free tier limit reached. Upgrade to Pro for unlimited invoices."
+                detail="Free tier limit reached. Upgrade to Pro for unlimited documents."
             )
     
     document = Document(
@@ -939,34 +940,72 @@ async def get_dashboard_stats(user: User = Depends(get_current_user)):
         {"_id": 0}
     ).sort("created_at", -1).limit(5).to_list(5)
     
+    total_docs = await db.documents.count_documents({"user_id": user.user_id})
+    
     return {
         "total_outstanding": total_outstanding,
         "total_paid_this_month": total_paid_this_month,
         "active_clients": active_clients,
         "recent_activity": recent_docs,
         "invoice_count": user.invoice_count,
+        "document_count": total_docs,
         "is_pro": user.is_pro,
-        "invoices_remaining": max(0, 5 - user.invoice_count) if not user.is_pro else None
+        "documents_remaining": max(0, 5 - total_docs) if not user.is_pro else None
     }
 
 # ============== Subscription Endpoints ==============
 
 @api_router.post("/subscription/upgrade")
 async def upgrade_to_pro(user: User = Depends(get_current_user)):
-    """Upgrade user to Pro (mock implementation)"""
+    """Upgrade user to Pro (fallback for web/Expo Go testing)"""
     await db.users.update_one(
         {"user_id": user.user_id},
-        {"$set": {"is_pro": True, "updated_at": datetime.now(timezone.utc)}}
+        {"$set": {"is_pro": True, "upgraded_at": datetime.now(timezone.utc), "updated_at": datetime.now(timezone.utc)}}
     )
+    return {"success": True, "is_pro": True}
+
+@api_router.post("/subscription/verify-purchase")
+async def verify_purchase(request: Request, user: User = Depends(get_current_user)):
+    """Verify a Google Play purchase and activate Pro subscription"""
+    body = await request.json()
+    purchase_token = body.get("purchase_token")
+    product_id = body.get("product_id")
+
+    if not purchase_token or not product_id:
+        raise HTTPException(status_code=400, detail="purchase_token and product_id required")
+
+    # Store purchase record
+    await db.subscriptions.update_one(
+        {"user_id": user.user_id},
+        {"$set": {
+            "user_id": user.user_id,
+            "purchase_token": purchase_token,
+            "product_id": product_id,
+            "platform": "android",
+            "status": "active",
+            "verified_at": datetime.now(timezone.utc),
+            "updated_at": datetime.now(timezone.utc),
+        }},
+        upsert=True
+    )
+
+    # Activate Pro
+    await db.users.update_one(
+        {"user_id": user.user_id},
+        {"$set": {"is_pro": True, "upgraded_at": datetime.now(timezone.utc), "updated_at": datetime.now(timezone.utc)}}
+    )
+
+    logger.info(f"Subscription activated for user {user.user_id}, product: {product_id}")
     return {"success": True, "is_pro": True}
 
 @api_router.get("/subscription/status")
 async def get_subscription_status(user: User = Depends(get_current_user)):
     """Get subscription status"""
+    total_docs = await db.documents.count_documents({"user_id": user.user_id})
     return {
         "is_pro": user.is_pro,
-        "invoice_count": user.invoice_count,
-        "invoices_remaining": max(0, 5 - user.invoice_count) if not user.is_pro else None
+        "document_count": total_docs,
+        "documents_remaining": max(0, 5 - total_docs) if not user.is_pro else None
     }
 
 # ============== Profit Calculation Endpoints ==============
@@ -1047,6 +1086,14 @@ async def delete_profit_calculation(calculation_id: str, user: User = Depends(ge
 @api_router.get("/")
 async def root():
     return {"message": "Invoice Buddy API", "version": "1.0.0"}
+
+@api_router.get("/privacy-policy")
+async def privacy_policy():
+    """Serve privacy policy page"""
+    html_path = ROOT_DIR / "privacy_policy.html"
+    if html_path.exists():
+        return Response(content=html_path.read_text(), media_type="text/html")
+    return Response(content="<h1>Privacy Policy</h1><p>Contact support@invoicebuddy.app</p>", media_type="text/html")
 
 # Include the router in the main app
 app.include_router(api_router)

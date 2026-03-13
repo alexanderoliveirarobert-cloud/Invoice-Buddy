@@ -64,4 +64,4 @@ export const DOCUMENT_STATUS = {
 
 // Free Tier Limits
 export const FREE_INVOICE_LIMIT = 5;
-export const PRO_PRICE = 8.99; // CAD per month
+export const PRO_PRICE = 7.99; // CAD per month

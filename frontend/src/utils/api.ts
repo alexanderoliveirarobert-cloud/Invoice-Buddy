@@ -285,6 +285,15 @@ export const subscriptionApi = {
     if (!response.ok) throw new Error('Failed to upgrade');
     return response.json();
   },
+
+  verifyPurchase: async (purchaseToken: string, productId?: string) => {
+    const response = await apiFetch('/subscription/verify-purchase', {
+      method: 'POST',
+      body: JSON.stringify({ purchase_token: purchaseToken, product_id: productId || 'invoice_buddy_pro_monthly' }),
+    });
+    if (!response.ok) throw new Error('Failed to verify purchase');
+    return response.json();
+  },
 };
 
 // Profit Calculation API

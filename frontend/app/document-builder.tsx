@@ -23,10 +23,12 @@ import * as MailComposer from 'expo-mail-composer';
 import * as MediaLibrary from 'expo-media-library';
 import { COLORS, PROVINCE_TAX_RATES } from '../src/utils/constants';
 import { useAuthStore } from '../src/store/authStore';
-import { documentApi, clientApi, userApi } from '../src/utils/api';
+import { documentApi, clientApi, userApi, subscriptionApi } from '../src/utils/api';
 import { Document, DocumentCreate, DocumentType, LineItem, Client } from '../src/types';
 import { LoadingSpinner } from '../src/components/LoadingSpinner';
 import { ColorPicker } from '../src/components/ColorPicker';
+import { SubscriptionPaywall } from '../src/components/SubscriptionPaywall';
+import { purchaseSubscription } from '../src/services/subscription';
 
 type LayoutType = 'classic' | 'modern' | 'minimal' | 'professional' | 'elegant' | 'corporate' | 'bold' | 'contractor' | 'executive' | 'creative';
 
@@ -1385,6 +1387,8 @@ export default function DocumentBuilderScreen() {
   const [customLogo, setCustomLogo] = useState<string | undefined>(user?.business_logo);
   const [showColorPicker, setShowColorPicker] = useState(false);
   const [customColors, setCustomColors] = useState<CustomColors>(DEFAULT_COLORS['classic']);
+  const [showPaywall, setShowPaywall] = useState(false);
+  const [isSubscribing, setIsSubscribing] = useState(false);
   const { updateUser } = useAuthStore();
   
   const [document, setDocument] = useState<DocumentCreate>({
@@ -1590,19 +1594,30 @@ export default function DocumentBuilderScreen() {
       router.back();
     } catch (error: any) {
       if (error.message === 'UPGRADE_REQUIRED') {
-        Alert.alert(
-          'Free Tier Limit Reached',
-          'You\'ve used all 5 free invoices. Upgrade to Pro for unlimited invoices!',
-          [
-            { text: 'Later', style: 'cancel' },
-            { text: 'Upgrade', onPress: () => router.push('/(tabs)/settings') }
-          ]
-        );
+        setShowPaywall(true);
       } else {
         Alert.alert('Error', `Failed to save ${document.document_type}`);
       }
     } finally {
       setIsSaving(false);
+    }
+  };
+
+  const handleSubscribe = async () => {
+    setIsSubscribing(true);
+    try {
+      const success = await purchaseSubscription();
+      if (success) {
+        setShowPaywall(false);
+        // Refresh user data to get updated is_pro status
+        const updatedUser = await userApi.getMe();
+        updateUser(updatedUser);
+        Alert.alert('Welcome to Pro!', 'You now have unlimited invoices and estimates.');
+      }
+    } catch (e) {
+      Alert.alert('Error', 'Subscription failed. Please try again.');
+    } finally {
+      setIsSubscribing(false);
     }
   };
 
@@ -2634,6 +2649,14 @@ ${user?.business_email ? `Email: ${user.business_email}` : ''}
             </View>
           </SafeAreaView>
         </Modal>
+
+        {/* Subscription Paywall */}
+        <SubscriptionPaywall
+          visible={showPaywall}
+          onClose={() => setShowPaywall(false)}
+          onSubscribe={handleSubscribe}
+          isProcessing={isSubscribing}
+        />
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
