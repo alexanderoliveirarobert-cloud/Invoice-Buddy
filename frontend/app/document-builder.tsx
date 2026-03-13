@@ -28,7 +28,7 @@ import { Document, DocumentCreate, DocumentType, LineItem, Client } from '../src
 import { LoadingSpinner } from '../src/components/LoadingSpinner';
 import { ColorPicker } from '../src/components/ColorPicker';
 
-type LayoutType = 'classic' | 'modern' | 'minimal';
+type LayoutType = 'classic' | 'modern' | 'minimal' | 'professional' | 'elegant' | 'corporate' | 'bold' | 'contractor' | 'executive' | 'creative';
 
 interface CustomColors {
   primaryColor: string;
@@ -37,10 +37,17 @@ interface CustomColors {
   headerTextColor: string;
 }
 
-const LAYOUTS = [
-  { id: 'classic' as LayoutType, name: 'Classic', description: 'Traditional professional look' },
-  { id: 'modern' as LayoutType, name: 'Modern', description: 'Clean and contemporary' },
-  { id: 'minimal' as LayoutType, name: 'Minimal', description: 'Simple and elegant' },
+const LAYOUTS: Array<{ id: LayoutType; name: string; description: string }> = [
+  { id: 'classic', name: 'Classic', description: 'Traditional professional look' },
+  { id: 'modern', name: 'Modern', description: 'Clean and contemporary' },
+  { id: 'minimal', name: 'Minimal', description: 'Simple and elegant' },
+  { id: 'professional', name: 'Professional', description: 'Navy sidebar executive style' },
+  { id: 'elegant', name: 'Elegant', description: 'Purple accents with footer' },
+  { id: 'corporate', name: 'Corporate', description: 'Teal header business style' },
+  { id: 'bold', name: 'Bold', description: 'High contrast modern design' },
+  { id: 'contractor', name: 'Contractor', description: 'Brown tones for trades' },
+  { id: 'executive', name: 'Executive', description: 'Dark premium theme' },
+  { id: 'creative', name: 'Creative', description: 'Colorful unique layout' },
 ];
 
 const DEFAULT_COLORS: Record<LayoutType, CustomColors> = {
@@ -61,6 +68,48 @@ const DEFAULT_COLORS: Record<LayoutType, CustomColors> = {
     accentColor: '#6B7280',
     textColor: '#374151',
     headerTextColor: '#374151',
+  },
+  professional: {
+    primaryColor: '#1E3A5F',
+    accentColor: '#2D5A87',
+    textColor: '#1C1C1E',
+    headerTextColor: '#FFFFFF',
+  },
+  elegant: {
+    primaryColor: '#7C3AED',
+    accentColor: '#A855F7',
+    textColor: '#1C1C1E',
+    headerTextColor: '#FFFFFF',
+  },
+  corporate: {
+    primaryColor: '#5B9A9A',
+    accentColor: '#F4C430',
+    textColor: '#1C1C1E',
+    headerTextColor: '#FFFFFF',
+  },
+  bold: {
+    primaryColor: '#DC2626',
+    accentColor: '#1C1C1E',
+    textColor: '#1C1C1E',
+    headerTextColor: '#FFFFFF',
+  },
+  contractor: {
+    primaryColor: '#8B4513',
+    accentColor: '#A0522D',
+    textColor: '#1C1C1E',
+    headerTextColor: '#FFFFFF',
+  },
+  executive: {
+    primaryColor: '#1F2937',
+    accentColor: '#374151',
+    textColor: '#1C1C1E',
+    headerTextColor: '#FFFFFF',
+  },
+  creative: {
+    primaryColor: '#EC4899',
+    accentColor: '#8B5CF6',
+    textColor: '#1C1C1E',
+    headerTextColor: '#FFFFFF',
   },
 };
 
@@ -98,7 +147,7 @@ const generatePdfHtml = (
 
   // Layout-specific styles - use custom colors if provided
   const colors = customColors || DEFAULT_COLORS[layout];
-  const layoutStyles = {
+  const layoutStyles: Record<LayoutType, any> = {
     classic: {
       primaryColor: colors.primaryColor,
       accentColor: colors.accentColor,
@@ -123,9 +172,71 @@ const generatePdfHtml = (
       headerTextColor: colors.headerTextColor,
       fontFamily: "'Inter', 'SF Pro Display', sans-serif",
     },
+    professional: {
+      primaryColor: colors.primaryColor,
+      accentColor: colors.accentColor,
+      headerBg: colors.primaryColor,
+      textColor: colors.textColor,
+      headerTextColor: colors.headerTextColor,
+      fontFamily: "'Arial', sans-serif",
+    },
+    elegant: {
+      primaryColor: colors.primaryColor,
+      accentColor: colors.accentColor,
+      headerBg: colors.primaryColor,
+      textColor: colors.textColor,
+      headerTextColor: colors.headerTextColor,
+      fontFamily: "'Playfair Display', Georgia, serif",
+    },
+    corporate: {
+      primaryColor: colors.primaryColor,
+      accentColor: colors.accentColor,
+      headerBg: colors.primaryColor,
+      textColor: colors.textColor,
+      headerTextColor: colors.headerTextColor,
+      fontFamily: "'Helvetica Neue', Arial, sans-serif",
+    },
+    bold: {
+      primaryColor: colors.primaryColor,
+      accentColor: colors.accentColor,
+      headerBg: colors.primaryColor,
+      textColor: colors.textColor,
+      headerTextColor: colors.headerTextColor,
+      fontFamily: "'Roboto', Arial, sans-serif",
+    },
+    contractor: {
+      primaryColor: colors.primaryColor,
+      accentColor: colors.accentColor,
+      headerBg: colors.primaryColor,
+      textColor: colors.textColor,
+      headerTextColor: colors.headerTextColor,
+      fontFamily: "'Arial', sans-serif",
+    },
+    executive: {
+      primaryColor: colors.primaryColor,
+      accentColor: colors.accentColor,
+      headerBg: colors.primaryColor,
+      textColor: colors.textColor,
+      headerTextColor: colors.headerTextColor,
+      fontFamily: "'Georgia', serif",
+    },
+    creative: {
+      primaryColor: colors.primaryColor,
+      accentColor: colors.accentColor,
+      headerBg: colors.primaryColor,
+      textColor: colors.textColor,
+      headerTextColor: colors.headerTextColor,
+      fontFamily: "'Poppins', 'Helvetica Neue', sans-serif",
+    },
   };
 
   const style = layoutStyles[layout];
+
+  // Check for new templates first
+  const newTemplateHtml = getTemplateHtml(layout, doc, user, style, logoHtml, lineItemsHtml, paymentMethods);
+  if (newTemplateHtml) {
+    return newTemplateHtml;
+  }
 
   if (layout === 'minimal') {
     return `
@@ -519,6 +630,725 @@ const generatePdfHtml = (
     </body>
     </html>
   `;
+};
+
+// Template 4: Professional - Navy sidebar style
+const generateProfessionalTemplate = (doc: DocumentCreate, user: any, style: any, logoHtml: string, lineItemsHtml: string, paymentMethods: string[]) => `
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <style>
+    @page { margin: 0; }
+    body { font-family: ${style.fontFamily}; margin: 0; padding: 0; color: ${style.textColor}; font-size: 14px; display: flex; min-height: 100vh; }
+    .sidebar { width: 60px; background: ${style.primaryColor}; position: fixed; left: 0; top: 0; bottom: 0; display: flex; align-items: center; justify-content: center; }
+    .sidebar-text { color: white; writing-mode: vertical-lr; transform: rotate(180deg); font-size: 32px; font-weight: bold; letter-spacing: 8px; }
+    .main-content { margin-left: 80px; padding: 40px; flex: 1; }
+    .header-row { display: flex; justify-content: space-between; margin-bottom: 30px; }
+    .doc-info { font-size: 13px; }
+    .doc-info p { margin: 4px 0; }
+    .logo-circle { width: 80px; height: 80px; border-radius: 50%; background: ${style.primaryColor}; display: flex; align-items: center; justify-content: center; color: white; font-weight: bold; }
+    .logo-circle img { max-width: 60px; max-height: 60px; border-radius: 50%; }
+    .info-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin: 30px 0; padding: 20px; background: #F9FAFB; border-radius: 8px; }
+    .info-box h4 { font-size: 11px; text-transform: uppercase; color: #6B7280; margin: 0 0 8px 0; }
+    .info-box p { margin: 2px 0; }
+    table { width: 100%; border-collapse: collapse; margin: 20px 0; }
+    th { background: ${style.primaryColor}; color: white; padding: 12px; text-align: left; text-transform: uppercase; font-size: 11px; }
+    td { padding: 12px; border-bottom: 1px solid #E5E7EB; }
+    .totals-section { margin-left: auto; width: 280px; }
+    .total-row { display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid #E5E7EB; }
+    .balance-due { background: ${style.primaryColor}; color: white; padding: 15px; text-align: center; border-radius: 4px; margin-top: 15px; }
+    .balance-due .label { font-size: 11px; text-transform: uppercase; }
+    .balance-due .amount { font-size: 28px; font-weight: bold; }
+    .footer-bar { background: ${style.primaryColor}; height: 20px; margin-top: 40px; }
+  </style>
+</head>
+<body>
+  <div class="sidebar">
+    <span class="sidebar-text">${doc.document_type.toUpperCase()}</span>
+  </div>
+  <div class="main-content">
+    <div class="header-row">
+      <div class="doc-info">
+        <p>DATE: ${doc.issue_date}</p>
+        <p>${doc.document_type.toUpperCase()} NUMBER: ${doc.document_number}</p>
+        ${doc.due_date ? `<p>DUE DATE: ${doc.due_date}</p>` : ''}
+      </div>
+      <div class="logo-circle">
+        ${logoHtml ? logoHtml : 'LOGO'}
+      </div>
+    </div>
+    
+    <div class="info-grid">
+      <div class="info-box">
+        <h4>Bill To:</h4>
+        <p><strong>${doc.client_name}</strong></p>
+        ${doc.client_company ? `<p>${doc.client_company}</p>` : ''}
+        ${doc.client_address ? `<p>${doc.client_address}</p>` : ''}
+        ${doc.client_email ? `<p>${doc.client_email}</p>` : ''}
+      </div>
+      <div class="info-box">
+        <h4>From:</h4>
+        <p><strong>${user?.business_name || 'Your Business'}</strong></p>
+        ${user?.business_address ? `<p>${user.business_address}</p>` : ''}
+        ${user?.business_email ? `<p>${user.business_email}</p>` : ''}
+      </div>
+    </div>
+
+    <table>
+      <thead>
+        <tr>
+          <th>Item Description</th>
+          <th style="text-align: center;">Quantity</th>
+          <th style="text-align: right;">Price</th>
+          <th style="text-align: right;">Amount</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${lineItemsHtml}
+      </tbody>
+    </table>
+
+    <div class="totals-section">
+      <div class="total-row"><span>Sub-Total:</span><span>$${doc.subtotal.toFixed(2)}</span></div>
+      <div class="total-row"><span>Tax (${doc.tax_rate}%):</span><span>$${doc.tax_amount.toFixed(2)}</span></div>
+      <div class="balance-due">
+        <div class="label">Balance Due</div>
+        <div class="amount">$${doc.total.toFixed(2)}</div>
+      </div>
+    </div>
+
+    ${paymentMethods.length > 0 || doc.payment_instructions ? `
+      <div style="margin-top: 30px;">
+        <h4 style="text-transform: uppercase; font-size: 11px; color: #6B7280;">Payment Information:</h4>
+        ${paymentMethods.join('')}
+        ${doc.payment_instructions ? `<p>${doc.payment_instructions}</p>` : ''}
+      </div>
+    ` : ''}
+    
+    <div class="footer-bar"></div>
+  </div>
+</body>
+</html>
+`;
+
+// Template 5: Elegant - Purple with header/footer bands
+const generateElegantTemplate = (doc: DocumentCreate, user: any, style: any, logoHtml: string, lineItemsHtml: string, paymentMethods: string[]) => `
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <style>
+    @page { margin: 0; }
+    body { font-family: ${style.fontFamily}; margin: 0; padding: 0; color: ${style.textColor}; font-size: 14px; }
+    .header-band { background: ${style.primaryColor}; height: 15px; }
+    .content { padding: 40px 50px; }
+    .logo-area { text-align: right; margin-bottom: 10px; }
+    .logo-area img { max-width: 80px; max-height: 80px; border-radius: 50%; }
+    .logo-placeholder { width: 70px; height: 70px; border-radius: 50%; background: ${style.primaryColor}; color: white; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: bold; }
+    .title { font-size: 42px; font-weight: bold; font-style: italic; color: ${style.textColor}; margin-bottom: 30px; }
+    .info-section { display: flex; justify-content: space-between; margin-bottom: 30px; }
+    .info-col h4 { color: ${style.primaryColor}; font-style: italic; margin: 0 0 8px 0; font-size: 13px; }
+    .info-col p { margin: 2px 0; }
+    .invoice-details { text-align: right; color: ${style.primaryColor}; font-size: 13px; }
+    table { width: 100%; border-collapse: collapse; margin: 30px 0; }
+    th { padding: 12px; text-align: left; border-bottom: 2px solid ${style.textColor}; font-weight: normal; }
+    td { padding: 12px; border-bottom: 1px solid #E5E7EB; }
+    .totals { display: flex; justify-content: space-between; margin-top: 30px; }
+    .terms-col { max-width: 45%; font-size: 12px; }
+    .terms-col h4 { color: ${style.primaryColor}; font-style: italic; margin-bottom: 8px; }
+    .amounts-col { width: 280px; }
+    .amount-row { display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid #E5E7EB; }
+    .balance-box { background: ${style.accentColor}; color: white; padding: 10px 15px; display: flex; justify-content: space-between; margin-top: 10px; }
+    .footer-band { background: ${style.primaryColor}; padding: 20px 50px; color: white; display: flex; justify-content: space-between; margin-top: 40px; font-size: 13px; }
+    .footer-item { display: flex; align-items: center; gap: 8px; }
+  </style>
+</head>
+<body>
+  <div class="header-band"></div>
+  <div class="content">
+    <div class="logo-area">
+      ${logoHtml ? logoHtml : `<div class="logo-placeholder">LOGO</div>`}
+    </div>
+    <div class="title">${doc.document_type.toUpperCase()}</div>
+    
+    <div class="info-section">
+      <div class="info-col">
+        <h4>Bill to:</h4>
+        <p><strong>${doc.client_name}</strong></p>
+        ${doc.client_company ? `<p>${doc.client_company}</p>` : ''}
+        ${doc.client_email ? `<p>${doc.client_email}</p>` : ''}
+      </div>
+      <div class="info-col">
+        <h4>Ship to:</h4>
+        <p>${doc.client_name}</p>
+        ${doc.client_address ? `<p>${doc.client_address}</p>` : ''}
+      </div>
+      <div class="invoice-details">
+        <p><strong>${doc.document_type === 'invoice' ? 'Invoice' : 'Estimate'} #${doc.document_number}</strong></p>
+        <p>Date: ${doc.issue_date}</p>
+        ${doc.due_date ? `<p>Due date: ${doc.due_date}</p>` : ''}
+      </div>
+    </div>
+
+    <div style="font-style: italic; margin-bottom: 20px;">
+      <strong>Payment Terms:</strong> ${doc.terms || 'Please pay within 30 days.'}
+    </div>
+
+    <table>
+      <thead>
+        <tr>
+          <th>Description</th>
+          <th style="text-align: right;">Price</th>
+          <th style="text-align: right;">Total</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${doc.line_items.map(item => `
+          <tr>
+            <td>${item.description}</td>
+            <td style="text-align: right;">$${item.unit_price.toFixed(2)}</td>
+            <td style="text-align: right;">$${item.total.toFixed(2)}</td>
+          </tr>
+        `).join('')}
+      </tbody>
+    </table>
+
+    <div class="totals">
+      <div class="terms-col">
+        ${doc.notes ? `<h4>Terms & Conditions:</h4><p>${doc.notes}</p>` : ''}
+        ${paymentMethods.length > 0 ? `<h4>Payment Terms & Notes:</h4>${paymentMethods.join('')}` : ''}
+      </div>
+      <div class="amounts-col">
+        <div class="amount-row"><span>SUB-TOTAL:</span><span>$${doc.subtotal.toFixed(2)}</span></div>
+        <div class="amount-row"><span>TAX (${doc.tax_rate}%):</span><span>$${doc.tax_amount.toFixed(2)}</span></div>
+        <div class="amount-row"><span>TOTAL AMOUNT:</span><span>$${doc.total.toFixed(2)}</span></div>
+        <div class="balance-box">
+          <span>BALANCE DUE</span>
+          <span style="font-size: 18px; font-weight: bold;">$${doc.total.toFixed(2)}</span>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="footer-band">
+    <div class="footer-item">
+      <span>📞</span>
+      <span>${user?.business_phone || '123-456-7890'}</span>
+    </div>
+    <div class="footer-item">
+      <span>📍</span>
+      <span>${user?.business_address || '123 Anywhere St., Any City'}</span>
+    </div>
+  </div>
+</body>
+</html>
+`;
+
+// Template 6: Corporate - Teal header with yellow accents
+const generateCorporateTemplate = (doc: DocumentCreate, user: any, style: any, logoHtml: string, lineItemsHtml: string, paymentMethods: string[]) => `
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <style>
+    @page { margin: 0; }
+    body { font-family: ${style.fontFamily}; margin: 0; padding: 0; color: ${style.textColor}; font-size: 14px; background: #F5F5F5; }
+    .header { background: ${style.primaryColor}; padding: 30px 40px; text-align: center; }
+    .header-title { color: white; font-size: 36px; letter-spacing: 12px; font-weight: 300; margin-bottom: 5px; }
+    .header-sub { color: rgba(255,255,255,0.7); font-size: 12px; }
+    .accent-line { height: 8px; background: ${style.accentColor}; }
+    .content { background: white; margin: 0 20px; padding: 30px 40px; }
+    .info-row { display: flex; justify-content: space-between; margin-bottom: 30px; font-size: 13px; }
+    .info-col h4 { color: #6B7280; margin: 0 0 10px 0; }
+    .info-col p { margin: 3px 0; }
+    table { width: 100%; border-collapse: collapse; margin: 20px 0; }
+    th { background: ${style.primaryColor}; color: white; padding: 12px; text-align: left; }
+    td { padding: 12px; border-bottom: 1px solid #E5E7EB; }
+    tr:nth-child(even) { background: #F9FAFB; }
+    .totals { width: 280px; margin-left: auto; margin-top: 20px; }
+    .total-row { display: flex; justify-content: space-between; padding: 8px 0; }
+    .total-row.tax { background: ${style.primaryColor}; color: white; padding: 8px 12px; margin: 0 -12px; }
+    .total-row.final { background: ${style.accentColor}; color: ${style.textColor}; padding: 12px; margin: 0 -12px; font-weight: bold; }
+    .payment-info { margin-top: 30px; font-size: 13px; }
+    .payment-info h4 { color: #6B7280; text-transform: uppercase; }
+    .footer { text-align: center; padding: 30px; font-size: 28px; font-weight: 300; letter-spacing: 8px; color: #6B7280; }
+    .footer-contact { background: ${style.primaryColor}; color: white; text-align: center; padding: 15px; font-size: 13px; }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <div class="header-title">I N V O I C E</div>
+    ${logoHtml ? `<div style="margin-top: 10px;">${logoHtml}</div>` : ''}
+  </div>
+  <div class="accent-line"></div>
+  <div class="content">
+    <div class="info-row">
+      <div class="info-col">
+        <p>Invoice Number: ${doc.document_number}</p>
+        <p>Date: ${doc.issue_date}</p>
+      </div>
+      <div></div>
+    </div>
+    <div class="info-row">
+      <div class="info-col">
+        <h4>Bill To:</h4>
+        <p>${doc.client_name}</p>
+        ${doc.client_address ? `<p>${doc.client_address}</p>` : ''}
+        ${doc.client_email ? `<p>${doc.client_email}</p>` : ''}
+      </div>
+      <div class="info-col">
+        <h4>Your Company Name:</h4>
+        <p>${user?.business_name || 'Your Business'}</p>
+        ${user?.business_address ? `<p>${user.business_address}</p>` : ''}
+        ${user?.business_email ? `<p>${user.business_email}</p>` : ''}
+      </div>
+    </div>
+
+    <table>
+      <thead>
+        <tr>
+          <th>Item Description</th>
+          <th style="text-align: center;">Quantity</th>
+          <th style="text-align: right;">Price</th>
+          <th style="text-align: right;">Total</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${lineItemsHtml}
+      </tbody>
+    </table>
+
+    <div class="totals">
+      <div class="total-row tax"><span>Tax (${doc.tax_rate}%)</span><span>$${doc.tax_amount.toFixed(2)}</span></div>
+      <div class="total-row final"><span>Total</span><span>$ ${doc.total.toFixed(2)}</span></div>
+    </div>
+
+    <div class="payment-info">
+      <h4>Payment Method:</h4>
+      ${paymentMethods.length > 0 ? paymentMethods.join('') : '<p>Contact for payment details</p>'}
+    </div>
+  </div>
+  <div class="footer">T H A N K  Y O U</div>
+  <div class="footer-contact">
+    ${user?.business_phone || '+123-456-7890'} | ${user?.business_address || '123 Anywhere St., Any City'}
+  </div>
+  <div class="accent-line"></div>
+</body>
+</html>
+`;
+
+// Template 7: Bold - High contrast red accent
+const generateBoldTemplate = (doc: DocumentCreate, user: any, style: any, logoHtml: string, lineItemsHtml: string, paymentMethods: string[]) => `
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <style>
+    @page { margin: 20px; }
+    body { font-family: ${style.fontFamily}; margin: 0; padding: 30px; color: ${style.textColor}; font-size: 14px; }
+    .header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 40px; }
+    .logo { max-width: 150px; }
+    .title-section { text-align: right; }
+    .title { font-size: 48px; font-weight: 900; color: ${style.primaryColor}; margin: 0; }
+    .doc-number { font-size: 18px; color: #6B7280; }
+    .red-bar { height: 6px; background: ${style.primaryColor}; margin: 20px 0; }
+    .info-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 40px; margin: 30px 0; }
+    .info-block h3 { font-size: 12px; text-transform: uppercase; letter-spacing: 2px; color: ${style.primaryColor}; margin: 0 0 10px 0; }
+    .info-block p { margin: 3px 0; }
+    table { width: 100%; border-collapse: collapse; margin: 30px 0; }
+    th { background: ${style.accentColor}; color: white; padding: 15px; text-align: left; text-transform: uppercase; font-size: 12px; letter-spacing: 1px; }
+    td { padding: 15px; border-bottom: 2px solid #E5E7EB; }
+    .totals { background: #F9FAFB; padding: 20px; width: 300px; margin-left: auto; }
+    .total-row { display: flex; justify-content: space-between; padding: 10px 0; font-size: 15px; }
+    .total-row.final { font-size: 24px; font-weight: 900; color: ${style.primaryColor}; border-top: 3px solid ${style.primaryColor}; margin-top: 10px; padding-top: 15px; }
+    .footer { margin-top: 50px; text-align: center; }
+    .footer-text { font-size: 24px; font-weight: 300; color: #9CA3AF; letter-spacing: 4px; }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <div class="logo">${logoHtml || `<div style="font-size: 24px; font-weight: 900; color: ${style.primaryColor};">${user?.business_name || 'COMPANY'}</div>`}</div>
+    <div class="title-section">
+      <h1 class="title">${doc.document_type.toUpperCase()}</h1>
+      <p class="doc-number">#${doc.document_number}</p>
+    </div>
+  </div>
+  <div class="red-bar"></div>
+  
+  <div class="info-grid">
+    <div class="info-block">
+      <h3>From</h3>
+      <p><strong>${user?.business_name || 'Your Business'}</strong></p>
+      ${user?.business_address ? `<p>${user.business_address}</p>` : ''}
+      ${user?.business_email ? `<p>${user.business_email}</p>` : ''}
+      ${user?.business_phone ? `<p>${user.business_phone}</p>` : ''}
+    </div>
+    <div class="info-block">
+      <h3>Bill To</h3>
+      <p><strong>${doc.client_name}</strong></p>
+      ${doc.client_company ? `<p>${doc.client_company}</p>` : ''}
+      ${doc.client_address ? `<p>${doc.client_address}</p>` : ''}
+      ${doc.client_email ? `<p>${doc.client_email}</p>` : ''}
+    </div>
+  </div>
+
+  <p><strong>Date:</strong> ${doc.issue_date} ${doc.due_date ? `| <strong>Due:</strong> ${doc.due_date}` : ''}</p>
+
+  <table>
+    <thead>
+      <tr>
+        <th>Description</th>
+        <th style="text-align: center;">Qty</th>
+        <th style="text-align: right;">Rate</th>
+        <th style="text-align: right;">Amount</th>
+      </tr>
+    </thead>
+    <tbody>
+      ${lineItemsHtml}
+    </tbody>
+  </table>
+
+  <div class="totals">
+    <div class="total-row"><span>Subtotal</span><span>$${doc.subtotal.toFixed(2)}</span></div>
+    <div class="total-row"><span>Tax (${doc.tax_rate}%)</span><span>$${doc.tax_amount.toFixed(2)}</span></div>
+    <div class="total-row final"><span>TOTAL</span><span>$${doc.total.toFixed(2)}</span></div>
+  </div>
+
+  ${paymentMethods.length > 0 || doc.payment_instructions ? `
+    <div style="margin-top: 30px;">
+      <h3 style="font-size: 12px; text-transform: uppercase; letter-spacing: 2px; color: ${style.primaryColor};">Payment Information</h3>
+      ${paymentMethods.join('')}
+      ${doc.payment_instructions ? `<p>${doc.payment_instructions}</p>` : ''}
+    </div>
+  ` : ''}
+
+  <div class="footer">
+    <p class="footer-text">THANK YOU FOR YOUR BUSINESS</p>
+  </div>
+</body>
+</html>
+`;
+
+// Template 8: Contractor - Brown/terracotta for trades
+const generateContractorTemplate = (doc: DocumentCreate, user: any, style: any, logoHtml: string, lineItemsHtml: string, paymentMethods: string[]) => `
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <style>
+    @page { margin: 20px; }
+    body { font-family: ${style.fontFamily}; margin: 0; padding: 30px; color: ${style.textColor}; font-size: 14px; }
+    .header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 20px; }
+    .title { font-size: 36px; font-weight: 900; color: ${style.textColor}; margin: 0; }
+    .logo-area { text-align: right; }
+    .logo-area img { max-width: 150px; max-height: 80px; }
+    .info-row { display: flex; justify-content: space-between; margin: 20px 0; font-size: 13px; }
+    .info-col span.label { color: ${style.primaryColor}; font-weight: bold; }
+    .info-col p { margin: 2px 0; }
+    .doc-details { text-align: right; }
+    table { width: 100%; border-collapse: collapse; margin: 20px 0; }
+    th { background: ${style.primaryColor}; color: white; padding: 10px 12px; text-align: left; font-size: 12px; }
+    td { padding: 10px 12px; border-bottom: 1px solid #E5E7EB; font-size: 13px; }
+    .totals-section { display: flex; justify-content: space-between; margin-top: 20px; }
+    .payment-box { max-width: 45%; font-size: 12px; }
+    .payment-box h4 { margin: 0 0 8px 0; }
+    .amounts { width: 250px; }
+    .amount-row { display: flex; justify-content: space-between; padding: 6px 0; font-size: 13px; }
+    .amount-row.subtotal { font-weight: bold; }
+    .total-bar { background: #333; color: white; padding: 12px 15px; display: flex; justify-content: space-between; margin-top: 10px; font-size: 16px; font-weight: bold; }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <h1 class="title">${doc.document_type.toUpperCase()}</h1>
+    <div class="logo-area">
+      ${logoHtml || ''}
+    </div>
+  </div>
+
+  <div class="info-row">
+    <div class="info-col">
+      <span class="label">${doc.document_type.toUpperCase()} FROM:</span>
+      <p><strong>${user?.business_name || 'Your Business'}</strong></p>
+      ${user?.business_address ? `<p>${user.business_address}</p>` : ''}
+    </div>
+    <div class="info-col">
+      <span class="label">FOR:</span>
+      <p><strong>${doc.client_name}</strong></p>
+      ${doc.client_company ? `<p>${doc.client_company}</p>` : ''}
+    </div>
+    <div class="doc-details">
+      <p>Number: ${doc.document_number}</p>
+      <p>Date: ${doc.issue_date}</p>
+    </div>
+  </div>
+
+  <table>
+    <thead>
+      <tr>
+        <th style="width: 50%;">Description</th>
+        <th style="text-align: right;">TAX</th>
+        <th style="text-align: right;">Amount</th>
+      </tr>
+    </thead>
+    <tbody>
+      ${doc.line_items.map(item => `
+        <tr>
+          <td>${item.description}</td>
+          <td style="text-align: right;">-</td>
+          <td style="text-align: right;">$${item.total.toFixed(2)}</td>
+        </tr>
+      `).join('')}
+    </tbody>
+  </table>
+
+  <div class="totals-section">
+    <div class="payment-box">
+      <h4>Payment instructions</h4>
+      ${paymentMethods.length > 0 ? paymentMethods.join('') : `<p>${doc.payment_instructions || 'Contact for payment details'}</p>`}
+    </div>
+    <div class="amounts">
+      <div class="amount-row subtotal"><span>SUBTOTAL:</span><span>$${doc.subtotal.toFixed(2)}</span></div>
+      <div class="amount-row"><span>TAX:</span><span>$${doc.tax_amount.toFixed(2)}</span></div>
+      <div class="total-bar"><span>TOTAL</span><span>$${doc.total.toFixed(2)}</span></div>
+    </div>
+  </div>
+</body>
+</html>
+`;
+
+// Template 9: Executive - Dark premium theme
+const generateExecutiveTemplate = (doc: DocumentCreate, user: any, style: any, logoHtml: string, lineItemsHtml: string, paymentMethods: string[]) => `
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <style>
+    @page { margin: 0; }
+    body { font-family: ${style.fontFamily}; margin: 0; padding: 0; color: #E5E7EB; font-size: 14px; background: ${style.primaryColor}; }
+    .container { background: white; margin: 30px; color: ${style.textColor}; min-height: calc(100vh - 60px); }
+    .header { background: ${style.primaryColor}; padding: 30px 40px; display: flex; justify-content: space-between; align-items: center; }
+    .header-left { color: white; }
+    .company-name { font-size: 24px; font-weight: bold; margin-bottom: 5px; }
+    .company-details { font-size: 12px; opacity: 0.8; }
+    .doc-badge { background: ${style.accentColor}; color: white; padding: 20px 30px; text-align: center; }
+    .doc-type { font-size: 12px; text-transform: uppercase; letter-spacing: 2px; }
+    .doc-number { font-size: 20px; font-weight: bold; margin-top: 5px; }
+    .content { padding: 40px; }
+    .info-section { display: flex; justify-content: space-between; margin-bottom: 30px; }
+    .info-box { }
+    .info-label { font-size: 11px; text-transform: uppercase; letter-spacing: 1px; color: #9CA3AF; margin-bottom: 8px; }
+    table { width: 100%; border-collapse: collapse; margin: 20px 0; }
+    th { background: ${style.primaryColor}; color: white; padding: 15px; text-align: left; }
+    td { padding: 15px; border-bottom: 1px solid #E5E7EB; }
+    .totals-area { display: flex; justify-content: flex-end; }
+    .totals-box { width: 300px; background: #F9FAFB; padding: 20px; }
+    .total-row { display: flex; justify-content: space-between; padding: 8px 0; }
+    .total-row.final { background: ${style.primaryColor}; color: white; margin: 10px -20px -20px; padding: 15px 20px; font-weight: bold; font-size: 18px; }
+    .footer { background: ${style.accentColor}; color: white; padding: 20px 40px; display: flex; justify-content: center; gap: 40px; font-size: 13px; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <div class="header-left">
+        ${logoHtml ? `<div style="margin-bottom: 10px; filter: brightness(0) invert(1);">${logoHtml}</div>` : ''}
+        <div class="company-name">${user?.business_name || 'Your Business'}</div>
+        <div class="company-details">
+          ${user?.business_address || ''}<br/>
+          ${user?.business_phone || ''} | ${user?.business_email || ''}
+        </div>
+      </div>
+      <div class="doc-badge">
+        <div class="doc-type">${doc.document_type}</div>
+        <div class="doc-number">#${doc.document_number}</div>
+      </div>
+    </div>
+
+    <div class="content">
+      <div class="info-section">
+        <div class="info-box">
+          <div class="info-label">Bill To</div>
+          <p><strong>${doc.client_name}</strong></p>
+          ${doc.client_company ? `<p>${doc.client_company}</p>` : ''}
+          ${doc.client_address ? `<p>${doc.client_address}</p>` : ''}
+          ${doc.client_email ? `<p>${doc.client_email}</p>` : ''}
+        </div>
+        <div class="info-box" style="text-align: right;">
+          <div class="info-label">Document Details</div>
+          <p><strong>Date:</strong> ${doc.issue_date}</p>
+          ${doc.due_date ? `<p><strong>Due:</strong> ${doc.due_date}</p>` : ''}
+        </div>
+      </div>
+
+      <table>
+        <thead>
+          <tr>
+            <th>Description</th>
+            <th style="text-align: center;">Qty</th>
+            <th style="text-align: right;">Rate</th>
+            <th style="text-align: right;">Amount</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${lineItemsHtml}
+        </tbody>
+      </table>
+
+      <div class="totals-area">
+        <div class="totals-box">
+          <div class="total-row"><span>Subtotal</span><span>$${doc.subtotal.toFixed(2)}</span></div>
+          <div class="total-row"><span>Tax (${doc.tax_rate}%)</span><span>$${doc.tax_amount.toFixed(2)}</span></div>
+          <div class="total-row final"><span>Total Due</span><span>$${doc.total.toFixed(2)}</span></div>
+        </div>
+      </div>
+
+      ${paymentMethods.length > 0 ? `
+        <div style="margin-top: 30px;">
+          <div class="info-label">Payment Methods</div>
+          ${paymentMethods.join('')}
+        </div>
+      ` : ''}
+    </div>
+
+    <div class="footer">
+      <span>📞 ${user?.business_phone || 'Contact us'}</span>
+      <span>✉️ ${user?.business_email || 'email@example.com'}</span>
+      <span>📍 ${user?.business_address || 'Your Address'}</span>
+    </div>
+  </div>
+</body>
+</html>
+`;
+
+// Template 10: Creative - Colorful gradient style
+const generateCreativeTemplate = (doc: DocumentCreate, user: any, style: any, logoHtml: string, lineItemsHtml: string, paymentMethods: string[]) => `
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <style>
+    @page { margin: 20px; }
+    body { font-family: ${style.fontFamily}; margin: 0; padding: 30px; color: ${style.textColor}; font-size: 14px; }
+    .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 40px; }
+    .brand { display: flex; align-items: center; gap: 15px; }
+    .brand-circle { width: 60px; height: 60px; background: linear-gradient(135deg, ${style.primaryColor}, ${style.accentColor}); border-radius: 50%; display: flex; align-items: center; justify-content: center; }
+    .brand-circle img { max-width: 40px; max-height: 40px; border-radius: 50%; }
+    .brand-name { font-size: 20px; font-weight: bold; }
+    .doc-info { text-align: right; }
+    .doc-type { font-size: 32px; font-weight: 900; background: linear-gradient(135deg, ${style.primaryColor}, ${style.accentColor}); -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text; }
+    .gradient-line { height: 4px; background: linear-gradient(90deg, ${style.primaryColor}, ${style.accentColor}); border-radius: 2px; margin: 20px 0; }
+    .info-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin: 30px 0; }
+    .info-card { background: linear-gradient(135deg, #F9FAFB, #EEF2FF); padding: 20px; border-radius: 12px; border-left: 4px solid ${style.primaryColor}; }
+    .info-card h4 { margin: 0 0 10px 0; color: ${style.primaryColor}; font-size: 12px; text-transform: uppercase; letter-spacing: 1px; }
+    table { width: 100%; border-collapse: separate; border-spacing: 0 8px; margin: 20px 0; }
+    th { background: linear-gradient(135deg, ${style.primaryColor}, ${style.accentColor}); color: white; padding: 15px; text-align: left; }
+    th:first-child { border-radius: 8px 0 0 8px; }
+    th:last-child { border-radius: 0 8px 8px 0; }
+    td { padding: 15px; background: #F9FAFB; }
+    tr td:first-child { border-radius: 8px 0 0 8px; }
+    tr td:last-child { border-radius: 0 8px 8px 0; }
+    .totals { background: linear-gradient(135deg, #F9FAFB, #FDF4FF); padding: 25px; border-radius: 12px; width: 300px; margin-left: auto; }
+    .total-row { display: flex; justify-content: space-between; padding: 10px 0; }
+    .total-row.final { font-size: 22px; font-weight: bold; color: ${style.primaryColor}; border-top: 2px dashed ${style.accentColor}; margin-top: 10px; padding-top: 15px; }
+    .footer { text-align: center; margin-top: 40px; padding: 20px; background: linear-gradient(135deg, ${style.primaryColor}10, ${style.accentColor}10); border-radius: 12px; }
+    .footer-text { font-size: 18px; font-weight: 600; color: ${style.primaryColor}; }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <div class="brand">
+      <div class="brand-circle">
+        ${logoHtml ? logoHtml : '✨'}
+      </div>
+      <div class="brand-name">${user?.business_name || 'Your Business'}</div>
+    </div>
+    <div class="doc-info">
+      <div class="doc-type">${doc.document_type.toUpperCase()}</div>
+      <p style="margin: 5px 0; color: #6B7280;">#${doc.document_number} | ${doc.issue_date}</p>
+    </div>
+  </div>
+
+  <div class="gradient-line"></div>
+
+  <div class="info-cards">
+    <div class="info-card">
+      <h4>From</h4>
+      <p><strong>${user?.business_name || 'Your Business'}</strong></p>
+      ${user?.business_address ? `<p>${user.business_address}</p>` : ''}
+      ${user?.business_email ? `<p>${user.business_email}</p>` : ''}
+    </div>
+    <div class="info-card">
+      <h4>Bill To</h4>
+      <p><strong>${doc.client_name}</strong></p>
+      ${doc.client_company ? `<p>${doc.client_company}</p>` : ''}
+      ${doc.client_email ? `<p>${doc.client_email}</p>` : ''}
+    </div>
+  </div>
+
+  <table>
+    <thead>
+      <tr>
+        <th>Service / Item</th>
+        <th style="text-align: center;">Qty</th>
+        <th style="text-align: right;">Price</th>
+        <th style="text-align: right;">Total</th>
+      </tr>
+    </thead>
+    <tbody>
+      ${lineItemsHtml}
+    </tbody>
+  </table>
+
+  <div class="totals">
+    <div class="total-row"><span>Subtotal</span><span>$${doc.subtotal.toFixed(2)}</span></div>
+    <div class="total-row"><span>Tax (${doc.tax_rate}%)</span><span>$${doc.tax_amount.toFixed(2)}</span></div>
+    <div class="total-row final"><span>Total</span><span>$${doc.total.toFixed(2)}</span></div>
+  </div>
+
+  ${paymentMethods.length > 0 ? `
+    <div style="margin-top: 30px; padding: 20px; background: #F9FAFB; border-radius: 12px;">
+      <h4 style="color: ${style.primaryColor}; margin: 0 0 10px 0;">💳 Payment Options</h4>
+      ${paymentMethods.join('')}
+    </div>
+  ` : ''}
+
+  <div class="footer">
+    <p class="footer-text">Thank you for your business! 🎉</p>
+    <p style="color: #6B7280; margin: 5px 0;">We appreciate your trust in us.</p>
+  </div>
+</body>
+</html>
+`;
+
+// Main template selector function
+const getTemplateHtml = (
+  layout: LayoutType,
+  doc: DocumentCreate,
+  user: any,
+  style: any,
+  logoHtml: string,
+  lineItemsHtml: string,
+  paymentMethods: string[]
+): string => {
+  switch (layout) {
+    case 'professional':
+      return generateProfessionalTemplate(doc, user, style, logoHtml, lineItemsHtml, paymentMethods);
+    case 'elegant':
+      return generateElegantTemplate(doc, user, style, logoHtml, lineItemsHtml, paymentMethods);
+    case 'corporate':
+      return generateCorporateTemplate(doc, user, style, logoHtml, lineItemsHtml, paymentMethods);
+    case 'bold':
+      return generateBoldTemplate(doc, user, style, logoHtml, lineItemsHtml, paymentMethods);
+    case 'contractor':
+      return generateContractorTemplate(doc, user, style, logoHtml, lineItemsHtml, paymentMethods);
+    case 'executive':
+      return generateExecutiveTemplate(doc, user, style, logoHtml, lineItemsHtml, paymentMethods);
+    case 'creative':
+      return generateCreativeTemplate(doc, user, style, logoHtml, lineItemsHtml, paymentMethods);
+    default:
+      return ''; // Will be handled by the original templates
+  }
 };
 
 export default function DocumentBuilderScreen() {
@@ -1238,7 +2068,12 @@ ${user?.business_email ? `Email: ${user.business_email}` : ''}
             {/* Layout Selector */}
             <View style={styles.layoutSection}>
               <Text style={styles.sectionTitle}>Template Style</Text>
-              <View style={styles.layoutOptions}>
+              <Text style={styles.layoutSubtitle}>Swipe to see all 10 templates</Text>
+              <ScrollView 
+                horizontal 
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.layoutOptionsScroll}
+              >
                 {LAYOUTS.map((layout) => (
                   <TouchableOpacity
                     key={layout.id}
@@ -1253,23 +2088,24 @@ ${user?.business_email ? `Email: ${user.business_email}` : ''}
                   >
                     <View style={[
                       styles.layoutPreviewBox,
-                      selectedLayout === layout.id && styles.layoutPreviewBoxSelected
+                      selectedLayout === layout.id && styles.layoutPreviewBoxSelected,
+                      { backgroundColor: DEFAULT_COLORS[layout.id].primaryColor + '20' }
                     ]}>
                       <View style={[
                         styles.layoutLine,
-                        layout.id === 'modern' && styles.layoutLineModern,
-                        layout.id === 'minimal' && styles.layoutLineMinimal
+                        { backgroundColor: DEFAULT_COLORS[layout.id].primaryColor }
                       ]} />
-                      <View style={[styles.layoutLine, styles.layoutLineShort]} />
-                      <View style={[styles.layoutLine, styles.layoutLineShort]} />
+                      <View style={[styles.layoutLine, styles.layoutLineShort, { backgroundColor: DEFAULT_COLORS[layout.id].primaryColor }]} />
+                      <View style={[styles.layoutLine, styles.layoutLineShort, { backgroundColor: DEFAULT_COLORS[layout.id].accentColor }]} />
                     </View>
                     <Text style={[
                       styles.layoutName,
                       selectedLayout === layout.id && styles.layoutNameSelected
                     ]}>{layout.name}</Text>
+                    <Text style={styles.layoutDesc}>{layout.description.split(' ').slice(0, 2).join(' ')}</Text>
                   </TouchableOpacity>
                 ))}
-              </View>
+              </ScrollView>
             </View>
           </View>
 
@@ -2085,14 +2921,23 @@ const styles = StyleSheet.create({
   layoutSection: {
     marginBottom: 8,
   },
+  layoutSubtitle: {
+    fontSize: 12,
+    color: COLORS.textSecondary,
+    marginBottom: 12,
+  },
+  layoutOptionsScroll: {
+    paddingRight: 16,
+    gap: 12,
+  },
   layoutOptions: {
     flexDirection: 'row',
     gap: 12,
   },
   layoutOption: {
-    flex: 1,
+    width: 95,
     alignItems: 'center',
-    padding: 12,
+    padding: 10,
     borderRadius: 12,
     backgroundColor: COLORS.cardBg,
     borderWidth: 2,
@@ -2110,7 +2955,7 @@ const styles = StyleSheet.create({
     padding: 8,
     justifyContent: 'center',
     gap: 4,
-    marginBottom: 8,
+    marginBottom: 6,
   },
   layoutPreviewBoxSelected: {
     backgroundColor: COLORS.primary + '10',
@@ -2134,13 +2979,20 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.border,
   },
   layoutName: {
-    fontSize: 13,
-    fontWeight: '500',
+    fontSize: 12,
+    fontWeight: '600',
     color: COLORS.textSecondary,
+    marginBottom: 2,
   },
   layoutNameSelected: {
     color: COLORS.primary,
-    fontWeight: '600',
+    fontWeight: '700',
+  },
+  layoutDesc: {
+    fontSize: 9,
+    color: COLORS.textSecondary,
+    opacity: 0.7,
+    textAlign: 'center',
   },
   colorCustomizationSection: {
     backgroundColor: COLORS.background,
