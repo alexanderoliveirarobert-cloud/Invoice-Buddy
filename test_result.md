@@ -318,20 +318,24 @@ metadata:
 
   - task: "Profit Calculator Feature"
     implemented: true
-    working: true
+    working: false
     file: "frontend/app/profit-calculator.tsx, backend/server.py"
-    stuck_count: 0
+    stuck_count: 1
     priority: "high"
-    needs_retesting: false
+    needs_retesting: true
     status_history:
       - working: true
         agent: "testing"
         comment: "Profit Calculator backend APIs fully tested and working. All 6 backend tests passed (100%). Authentication working with test session token 'test_session_a4e0f602f46d' for user 'user_test123'. Test invoices found: INV0001 (Acme Corp, $6,215.00, sent) and INV0002 (Bob Builder, $16,950.00, paid). GET /api/documents and GET /api/documents?doc_type=invoice endpoints return correct data structure for profit calculation. Frontend component successfully integrates with backend APIs using documentApi.getAll() method."
+      - working: false
+        agent: "testing" 
+        comment: "CRITICAL: Frontend authentication blocking Profit Calculator access. App URL https://invoice-profit-tool.preview.emergentagent.com shows login screen instead of authenticated home page. Session token 'test_session_a4e0f602f46d' not recognized by Emergent Auth system. Tested on iPhone 14 viewport (390x844). App requires 'Continue with Google' OAuth flow which cannot be automated. Frontend UI code appears correct - found Profit Calculator button with data-testid='profit-calculator-btn' in home screen Quick Actions grid, proper route /profit-calculator, complete UI with invoice selector, summary cards ($0.00 initial), Add Expense modal, pie chart component. Backend APIs confirmed working. Issue: Authentication mechanism needs fix or test credentials."
 
 test_plan:
   current_focus:
     - "Profit Calculator Feature"
-  stuck_tasks: []
+  stuck_tasks:
+    - "Profit Calculator Feature"
   test_all: false
   test_priority: "high_first"
 
@@ -342,3 +346,5 @@ agent_communication:
     message: "Backend testing completed successfully. All API endpoints are working correctly. Created comprehensive test suite (/app/backend_final_test.py) that validates API structure, authentication security, error handling, and database connectivity. All 13 tests passed (100%). Authentication system properly protects all CRUD endpoints. Backend is ready for integration with frontend. Subscription management is MOCKED as expected."
   - agent: "testing"
     message: "PROFIT CALCULATOR TESTING COMPLETED: All backend APIs for Profit Calculator feature are working perfectly. Created comprehensive test suite (/app/backend_profit_calculator_test.py) and ran 6 specific tests - all passed (100% success rate). Authentication working with provided test session. Test invoices properly configured in database. Profit Calculator frontend successfully integrates with backend via documentApi.getAll() method. Feature is fully functional for calculating profit margins by selecting invoices and adding expenses."
+  - agent: "testing"
+    message: "CRITICAL: Profit Calculator frontend authentication BLOCKING access. App URL https://invoice-profit-tool.preview.emergentagent.com requires Emergent Google OAuth - session token 'test_session_a4e0f602f46d' NOT working. App shows login screen instead of authenticated home. Tested iPhone 14 viewport (390x844). Frontend UI code appears complete with proper routing, data-testid selectors, invoice selection, expense modals, and pie charts. Backend APIs confirmed working with auth. NEED: Fix authentication mechanism or provide working test environment that bypasses OAuth for testing."
