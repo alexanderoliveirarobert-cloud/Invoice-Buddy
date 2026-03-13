@@ -10,7 +10,6 @@
     "newArchEnabled": true,
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.invoicebuddy.app",
       "infoPlist": {
         "NSPhotoLibraryUsageDescription": "Save invoices to your photo library",
         "NSPhotoLibraryAddUsageDescription": "Save invoices to your photo library",
@@ -18,8 +17,6 @@
       }
     },
     "android": {
-      "package": "com.invoicebuddy.app",
-      "versionCode": 1,
       "adaptiveIcon": {
         "foregroundImage": "./assets/images/adaptive-icon.png",
         "backgroundColor": "#1A3557"
@@ -29,8 +26,7 @@
         "android.permission.CAMERA",
         "android.permission.READ_EXTERNAL_STORAGE",
         "android.permission.WRITE_EXTERNAL_STORAGE",
-        "android.permission.READ_MEDIA_IMAGES",
-        "com.android.vending.BILLING"
+        "android.permission.READ_MEDIA_IMAGES"
       ]
     },
     "web": {
@@ -43,19 +39,13 @@
       [
         "expo-splash-screen",
         {
-          "image": "./assets/images/splash-image.png",
+          "image": "./assets/images/splash-icon.png",
           "imageWidth": 200,
           "resizeMode": "contain",
           "backgroundColor": "#1A3557"
         }
       ],
       "expo-secure-store",
-      [
-        "expo-camera",
-        {
-          "cameraPermission": "Allow Invoice Buddy to use the camera to scan receipts."
-        }
-      ],
       [
         "expo-media-library",
         {
@@ -68,11 +58,6 @@
     ],
     "experiments": {
       "typedRoutes": true
-    },
-    "extra": {
-      "eas": {
-        "projectId": "your-project-id-here"
-      }
     }
   }
 }

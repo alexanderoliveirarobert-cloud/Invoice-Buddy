@@ -1,13 +1,48 @@
 import React, { useEffect, useState } from 'react';
 import { Stack, useRouter, useSegments, useRootNavigationState } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { View, Platform } from 'react-native';
+import { View, Platform, Text, ScrollView, TouchableOpacity } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import * as Linking from 'expo-linking';
 import { useAuthStore } from '../src/store/authStore';
 import { LoadingSpinner } from '../src/components/LoadingSpinner';
 import { COLORS } from '../src/utils/constants';
+
+// Error Boundary to catch and display runtime crashes
+class ErrorBoundary extends React.Component<{children: React.ReactNode}, {hasError: boolean, error: any}> {
+  constructor(props: any) {
+    super(props);
+    this.state = { hasError: false, error: null };
+  }
+  static getDerivedStateFromError(error: any) {
+    return { hasError: true, error };
+  }
+  componentDidCatch(error: any, info: any) {
+    console.error('App crash:', error, info?.componentStack);
+  }
+  render() {
+    if (this.state.hasError) {
+      return (
+        <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', padding: 24, backgroundColor: '#fff' }}>
+          <Text style={{ fontSize: 20, fontWeight: 'bold', marginBottom: 12, color: '#DC2626' }}>App Error</Text>
+          <ScrollView style={{ maxHeight: 300, width: '100%' }}>
+            <Text style={{ fontSize: 13, color: '#333', fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace' }}>
+              {String(this.state.error?.message || this.state.error)}
+            </Text>
+          </ScrollView>
+          <TouchableOpacity 
+            onPress={() => this.setState({ hasError: false, error: null })}
+            style={{ marginTop: 20, backgroundColor: '#1A3557', paddingHorizontal: 24, paddingVertical: 12, borderRadius: 8 }}
+          >
+            <Text style={{ color: '#fff', fontWeight: '600' }}>Try Again</Text>
+          </TouchableOpacity>
+        </View>
+      );
+    }
+    return this.props.children;
+  }
+}
 
 export default function RootLayout() {
   const router = useRouter();
@@ -121,48 +156,50 @@ export default function RootLayout() {
   }
 
   return (
-    <GestureHandlerRootView style={{ flex: 1 }}>
-      <SafeAreaProvider>
-        <StatusBar style="dark" />
-        <Stack screenOptions={{ headerShown: false }}>
-          <Stack.Screen name="login" />
-          <Stack.Screen name="auth-callback" />
-          <Stack.Screen name="onboarding" />
-          <Stack.Screen name="(tabs)" />
-          <Stack.Screen 
-            name="document-builder" 
-            options={{ 
-              presentation: 'card',
-              headerShown: false,
-              animation: 'slide_from_right'
-            }} 
-          />
-          <Stack.Screen 
-            name="client-form" 
-            options={{ 
-              presentation: 'card',
-              headerShown: false,
-              animation: 'slide_from_right'
-            }} 
-          />
-          <Stack.Screen 
-            name="receipt-scanner" 
-            options={{ 
-              presentation: 'card',
-              headerShown: false,
-              animation: 'slide_from_right'
-            }} 
-          />
-          <Stack.Screen 
-            name="profit-calculator" 
-            options={{ 
-              presentation: 'card',
-              headerShown: false,
-              animation: 'slide_from_right'
-            }} 
-          />
-        </Stack>
-      </SafeAreaProvider>
-    </GestureHandlerRootView>
+    <ErrorBoundary>
+      <GestureHandlerRootView style={{ flex: 1 }}>
+        <SafeAreaProvider>
+          <StatusBar style="dark" />
+          <Stack screenOptions={{ headerShown: false }}>
+            <Stack.Screen name="login" />
+            <Stack.Screen name="auth-callback" />
+            <Stack.Screen name="onboarding" />
+            <Stack.Screen name="(tabs)" />
+            <Stack.Screen 
+              name="document-builder" 
+              options={{ 
+                presentation: 'card',
+                headerShown: false,
+                animation: 'slide_from_right'
+              }} 
+            />
+            <Stack.Screen 
+              name="client-form" 
+              options={{ 
+                presentation: 'card',
+                headerShown: false,
+                animation: 'slide_from_right'
+              }} 
+            />
+            <Stack.Screen 
+              name="receipt-scanner" 
+              options={{ 
+                presentation: 'card',
+                headerShown: false,
+                animation: 'slide_from_right'
+              }} 
+            />
+            <Stack.Screen 
+              name="profit-calculator" 
+              options={{ 
+                presentation: 'card',
+                headerShown: false,
+                animation: 'slide_from_right'
+              }} 
+            />
+          </Stack>
+        </SafeAreaProvider>
+      </GestureHandlerRootView>
+    </ErrorBoundary>
   );
 }
