@@ -51,6 +51,12 @@
       ],
       "expo-secure-store",
       [
+        "expo-camera",
+        {
+          "cameraPermission": "Allow Invoice Buddy to use the camera to scan receipts."
+        }
+      ],
+      [
         "expo-media-library",
         {
           "photosPermission": "Allow Invoice Buddy to save invoices to your photos.",
