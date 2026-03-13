@@ -1908,18 +1908,10 @@ ${user?.business_email ? `Email: ${user.business_email}` : ''}
     }
   };
 
+  const [showPreviewModal, setShowPreviewModal] = useState(false);
+  
   const handlePreview = async () => {
-    // Navigate to the preview & customize screen
-    try {
-      const documentData = encodeURIComponent(JSON.stringify(document));
-      router.push({
-        pathname: '/preview-customize',
-        params: { documentData }
-      });
-    } catch (error) {
-      console.error('Preview navigation error:', error);
-      Alert.alert('Error', 'Failed to open preview');
-    }
+    setShowPreviewModal(true);
   };
 
   const handlePickLogo = async () => {
@@ -2431,6 +2423,130 @@ ${user?.business_email ? `Email: ${user.business_email}` : ''}
               )}
             </View>
           </View>
+        </Modal>
+
+        {/* Preview & Customize Modal */}
+        <Modal
+          visible={showPreviewModal}
+          animationType="slide"
+          presentationStyle="fullScreen"
+          onRequestClose={() => setShowPreviewModal(false)}
+        >
+          <SafeAreaView style={styles.previewModalContainer}>
+            {/* Preview Header */}
+            <View style={styles.previewModalHeader}>
+              <TouchableOpacity onPress={() => setShowPreviewModal(false)}>
+                <Ionicons name="arrow-back" size={24} color={COLORS.text} />
+              </TouchableOpacity>
+              <Text style={styles.previewModalTitle}>Preview & Customize</Text>
+              <TouchableOpacity onPress={() => {
+                setShowPreviewModal(false);
+                setShowExportModal(true);
+              }}>
+                <Ionicons name="share-outline" size={24} color={COLORS.primary} />
+              </TouchableOpacity>
+            </View>
+
+            {/* Preview Card */}
+            <View style={styles.previewCardContainer}>
+              <View style={[styles.previewCard, { borderTopColor: customColors.primaryColor }]}>
+                <View style={[styles.previewCardHeader, { backgroundColor: customColors.primaryColor }]}>
+                  <Text style={styles.previewCardTitle}>{document.document_type.toUpperCase()}</Text>
+                  {customLogo && (
+                    <Image 
+                      source={{ uri: `data:image/png;base64,${customLogo}` }}
+                      style={styles.previewCardLogo}
+                      resizeMode="contain"
+                    />
+                  )}
+                </View>
+                <View style={styles.previewCardBody}>
+                  <Text style={styles.previewCardClient}>{document.client_name || 'Client Name'}</Text>
+                  <Text style={styles.previewCardNumber}>#{document.document_number}</Text>
+                  <View style={styles.previewCardItems}>
+                    {document.line_items.slice(0, 2).map((item, idx) => (
+                      <View key={idx} style={styles.previewCardItemRow}>
+                        <Text style={styles.previewCardItemText} numberOfLines={1}>{item.description}</Text>
+                        <Text style={styles.previewCardItemAmount}>${item.total.toFixed(2)}</Text>
+                      </View>
+                    ))}
+                    {document.line_items.length > 2 && (
+                      <Text style={styles.previewCardMoreItems}>+{document.line_items.length - 2} more items</Text>
+                    )}
+                  </View>
+                  <View style={[styles.previewCardTotalBar, { backgroundColor: customColors.primaryColor }]}>
+                    <Text style={styles.previewCardTotalLabel}>TOTAL</Text>
+                    <Text style={styles.previewCardTotalAmount}>${document.total.toFixed(2)}</Text>
+                  </View>
+                </View>
+              </View>
+            </View>
+
+            {/* Template Selector */}
+            <View style={styles.templateSection}>
+              <Text style={styles.templateSectionTitle}>Select Template</Text>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.templateScrollContent}>
+                {LAYOUTS.map((layout, index) => (
+                  <TouchableOpacity
+                    key={layout.id}
+                    style={[
+                      styles.templateItem,
+                      selectedLayout === layout.id && styles.templateItemSelected
+                    ]}
+                    onPress={() => {
+                      setSelectedLayout(layout.id);
+                      setCustomColors(DEFAULT_COLORS[layout.id]);
+                    }}
+                  >
+                    <View style={[styles.templateItemPreview, { borderColor: selectedLayout === layout.id ? DEFAULT_COLORS[layout.id].primaryColor : '#E5E7EB' }]}>
+                      <View style={[styles.templateItemHeader, { backgroundColor: DEFAULT_COLORS[layout.id].primaryColor }]} />
+                      <View style={styles.templateItemLines}>
+                        <View style={[styles.templateItemLine, { backgroundColor: DEFAULT_COLORS[layout.id].primaryColor }]} />
+                        <View style={styles.templateItemLineShort} />
+                        <View style={styles.templateItemLineShort} />
+                      </View>
+                      <View style={styles.templateItemFooter}>
+                        <Text style={styles.templateItemNumber}>{index + 1}</Text>
+                      </View>
+                    </View>
+                    <Text style={[styles.templateItemName, selectedLayout === layout.id && styles.templateItemNameSelected]}>
+                      {layout.name}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </ScrollView>
+            </View>
+
+            {/* Bottom Tab Bar */}
+            <View style={styles.previewTabBar}>
+              <TouchableOpacity style={styles.previewTabItem}>
+                <Ionicons name="document" size={22} color={COLORS.primary} />
+                <Text style={[styles.previewTabLabel, { color: COLORS.primary }]}>Template</Text>
+              </TouchableOpacity>
+              <TouchableOpacity 
+                style={styles.previewTabItem}
+                onPress={handlePickLogo}
+              >
+                <Ionicons name="image-outline" size={22} color={COLORS.textSecondary} />
+                <Text style={styles.previewTabLabel}>Logo</Text>
+              </TouchableOpacity>
+              <TouchableOpacity 
+                style={styles.previewTabItem}
+                onPress={() => Alert.alert('Coming Soon', 'Color customization will be available soon!')}
+              >
+                <Ionicons name="color-palette-outline" size={22} color={COLORS.textSecondary} />
+                <Text style={styles.previewTabLabel}>Color</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={styles.previewTabItem}>
+                <Ionicons name="options-outline" size={22} color={COLORS.textSecondary} />
+                <Text style={styles.previewTabLabel}>Options</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={styles.previewTabItem}>
+                <Ionicons name="information-circle-outline" size={22} color={COLORS.textSecondary} />
+                <Text style={styles.previewTabLabel}>Info</Text>
+              </TouchableOpacity>
+            </View>
+          </SafeAreaView>
         </Modal>
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -3037,5 +3153,196 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
+  },
+  // Preview Modal Styles
+  previewModalContainer: {
+    flex: 1,
+    backgroundColor: COLORS.background,
+  },
+  previewModalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.border,
+  },
+  previewModalTitle: {
+    fontSize: 18,
+    fontWeight: '700',
+    color: COLORS.text,
+  },
+  previewCardContainer: {
+    flex: 1,
+    padding: 16,
+    maxHeight: '45%',
+  },
+  previewCard: {
+    flex: 1,
+    backgroundColor: 'white',
+    borderRadius: 12,
+    overflow: 'hidden',
+    borderTopWidth: 4,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.1,
+    shadowRadius: 8,
+    elevation: 4,
+  },
+  previewCardHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    padding: 16,
+  },
+  previewCardTitle: {
+    fontSize: 20,
+    fontWeight: 'bold',
+    color: 'white',
+  },
+  previewCardLogo: {
+    width: 50,
+    height: 30,
+  },
+  previewCardBody: {
+    flex: 1,
+    padding: 16,
+  },
+  previewCardClient: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: COLORS.text,
+    marginBottom: 4,
+  },
+  previewCardNumber: {
+    fontSize: 12,
+    color: COLORS.textSecondary,
+    marginBottom: 16,
+  },
+  previewCardItems: {
+    flex: 1,
+  },
+  previewCardItemRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    paddingVertical: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F3F4F6',
+  },
+  previewCardItemText: {
+    flex: 1,
+    fontSize: 13,
+    color: COLORS.text,
+  },
+  previewCardItemAmount: {
+    fontSize: 13,
+    fontWeight: '500',
+    color: COLORS.text,
+  },
+  previewCardMoreItems: {
+    fontSize: 12,
+    color: COLORS.textSecondary,
+    textAlign: 'center',
+    paddingTop: 8,
+  },
+  previewCardTotalBar: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    padding: 12,
+    borderRadius: 8,
+    marginTop: 8,
+  },
+  previewCardTotalLabel: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: 'white',
+  },
+  previewCardTotalAmount: {
+    fontSize: 18,
+    fontWeight: 'bold',
+    color: 'white',
+  },
+  templateSection: {
+    padding: 16,
+    borderTopWidth: 1,
+    borderTopColor: COLORS.border,
+  },
+  templateSectionTitle: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: COLORS.text,
+    marginBottom: 12,
+  },
+  templateScrollContent: {
+    gap: 12,
+    paddingRight: 16,
+  },
+  templateItem: {
+    width: 85,
+    alignItems: 'center',
+  },
+  templateItemSelected: {},
+  templateItemPreview: {
+    width: 75,
+    height: 95,
+    backgroundColor: 'white',
+    borderRadius: 6,
+    borderWidth: 2,
+    overflow: 'hidden',
+    marginBottom: 6,
+  },
+  templateItemHeader: {
+    height: 14,
+  },
+  templateItemLines: {
+    flex: 1,
+    padding: 6,
+    gap: 3,
+  },
+  templateItemLine: {
+    height: 3,
+    borderRadius: 1,
+  },
+  templateItemLineShort: {
+    width: '60%',
+    height: 2,
+    backgroundColor: '#E5E7EB',
+  },
+  templateItemFooter: {
+    padding: 3,
+    alignItems: 'center',
+  },
+  templateItemNumber: {
+    fontSize: 8,
+    color: COLORS.textSecondary,
+  },
+  templateItemName: {
+    fontSize: 10,
+    fontWeight: '500',
+    color: COLORS.textSecondary,
+    textAlign: 'center',
+  },
+  templateItemNameSelected: {
+    color: COLORS.primary,
+    fontWeight: '700',
+  },
+  previewTabBar: {
+    flexDirection: 'row',
+    borderTopWidth: 1,
+    borderTopColor: COLORS.border,
+    backgroundColor: COLORS.background,
+    paddingBottom: Platform.OS === 'ios' ? 0 : 8,
+  },
+  previewTabItem: {
+    flex: 1,
+    alignItems: 'center',
+    paddingVertical: 10,
+    gap: 4,
+  },
+  previewTabLabel: {
+    fontSize: 10,
+    color: COLORS.textSecondary,
   },
 });

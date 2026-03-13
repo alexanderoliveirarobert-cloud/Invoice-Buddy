@@ -11,10 +11,10 @@ import {
   Image,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useRouter, useLocalSearchParams } from 'expo-router';
+import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Print from 'expo-print';
-import * as Sharing from 'expo-sharing';
 import * as ImagePicker from 'expo-image-picker';
 import { COLORS } from '../src/utils/constants';
 import { useAuthStore } from '../src/store/authStore';
@@ -62,10 +62,7 @@ const DEFAULT_COLORS: Record<LayoutType, CustomColors> = {
 
 export default function PreviewCustomizeScreen() {
   const router = useRouter();
-  const params = useLocalSearchParams();
   const { user } = useAuthStore();
-  
-  const documentDataParam = params.documentData as string | undefined;
   
   const [isLoading, setIsLoading] = useState(true);
   const [document, setDocument] = useState<DocumentCreate | null>(null);
@@ -81,8 +78,9 @@ export default function PreviewCustomizeScreen() {
 
   const loadDocument = async () => {
     try {
-      if (documentDataParam) {
-        const parsedDoc = JSON.parse(decodeURIComponent(documentDataParam));
+      const storedData = await AsyncStorage.getItem('preview_document');
+      if (storedData) {
+        const parsedDoc = JSON.parse(storedData);
         setDocument(parsedDoc);
       }
     } catch (error) {
