@@ -57,6 +57,7 @@ export interface ClientCreate {
 // Line Item Types
 export interface LineItem {
   description: string;
+  details?: string[]; // Bullet list details for the item
   quantity: number;
   unit_price: number;
   total: number;

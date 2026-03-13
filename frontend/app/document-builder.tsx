@@ -125,14 +125,25 @@ export const generatePdfHtml = (
     ? `<img src="data:image/png;base64,${customLogo || user?.business_logo}" style="max-width: 180px; max-height: 100px; width: auto; height: auto; object-fit: contain;" />`
     : '';
 
-  const lineItemsHtml = doc.line_items.map((item, index) => `
-    <tr>
-      <td style="padding: 12px; border-bottom: 1px solid #E5E7EB;">${item.description}</td>
-      <td style="padding: 12px; border-bottom: 1px solid #E5E7EB; text-align: center;">${item.quantity}</td>
-      <td style="padding: 12px; border-bottom: 1px solid #E5E7EB; text-align: right;">$${item.unit_price.toFixed(2)}</td>
-      <td style="padding: 12px; border-bottom: 1px solid #E5E7EB; text-align: right;">$${item.total.toFixed(2)}</td>
-    </tr>
-  `).join('');
+  const lineItemsHtml = doc.line_items.map((item, index) => {
+    const detailsHtml = item.details && item.details.length > 0
+      ? `<ul style="margin: 8px 0 0 0; padding-left: 20px; color: #6B7280; font-size: 12px;">
+          ${item.details.filter(d => d.trim()).map(detail => `<li style="margin-bottom: 4px;">${detail}</li>`).join('')}
+         </ul>`
+      : '';
+    
+    return `
+      <tr>
+        <td style="padding: 12px; border-bottom: 1px solid #E5E7EB;">
+          ${item.description}
+          ${detailsHtml}
+        </td>
+        <td style="padding: 12px; border-bottom: 1px solid #E5E7EB; text-align: center; vertical-align: top;">${item.quantity}</td>
+        <td style="padding: 12px; border-bottom: 1px solid #E5E7EB; text-align: right; vertical-align: top;">$${item.unit_price.toFixed(2)}</td>
+        <td style="padding: 12px; border-bottom: 1px solid #E5E7EB; text-align: right; vertical-align: top;">$${item.total.toFixed(2)}</td>
+      </tr>
+    `;
+  }).join('');
 
   const paymentMethods = [];
   if (user?.stripe_connected) {
@@ -1497,7 +1508,7 @@ export default function DocumentBuilderScreen() {
   const addLineItem = () => {
     setDocument(prev => ({
       ...prev,
-      line_items: [...prev.line_items, { description: '', quantity: 1, unit_price: 0, total: 0 }],
+      line_items: [...prev.line_items, { description: '', details: [], quantity: 1, unit_price: 0, total: 0 }],
     }));
   };
 
@@ -1516,6 +1527,32 @@ export default function DocumentBuilderScreen() {
       tax_amount: taxAmount,
       total,
     }));
+  };
+
+  // Add a detail bullet point to a line item
+  const addItemDetail = (itemIndex: number) => {
+    const newLineItems = [...document.line_items];
+    const currentDetails = newLineItems[itemIndex].details || [];
+    newLineItems[itemIndex].details = [...currentDetails, ''];
+    setDocument(prev => ({ ...prev, line_items: newLineItems }));
+  };
+
+  // Update a detail bullet point
+  const updateItemDetail = (itemIndex: number, detailIndex: number, value: string) => {
+    const newLineItems = [...document.line_items];
+    const details = [...(newLineItems[itemIndex].details || [])];
+    details[detailIndex] = value;
+    newLineItems[itemIndex].details = details;
+    setDocument(prev => ({ ...prev, line_items: newLineItems }));
+  };
+
+  // Remove a detail bullet point
+  const removeItemDetail = (itemIndex: number, detailIndex: number) => {
+    const newLineItems = [...document.line_items];
+    const details = [...(newLineItems[itemIndex].details || [])];
+    details.splice(detailIndex, 1);
+    newLineItems[itemIndex].details = details;
+    setDocument(prev => ({ ...prev, line_items: newLineItems }));
   };
 
   const updateTaxRate = (rate: number) => {
@@ -2150,6 +2187,40 @@ ${user?.business_email ? `Email: ${user.business_email}` : ''}
                   value={item.description}
                   onChangeText={(text) => updateLineItem(index, 'description', text)}
                 />
+                
+                {/* Item Details (Bullet Points) */}
+                <View style={styles.itemDetailsSection}>
+                  <View style={styles.itemDetailsHeader}>
+                    <Ionicons name="list-outline" size={16} color={COLORS.textSecondary} />
+                    <Text style={styles.itemDetailsLabel}>Details (optional)</Text>
+                  </View>
+                  {(item.details || []).map((detail, detailIndex) => (
+                    <View key={detailIndex} style={styles.detailRow}>
+                      <Text style={styles.bulletPoint}>•</Text>
+                      <TextInput
+                        style={styles.detailInput}
+                        placeholder="Add detail..."
+                        placeholderTextColor={COLORS.textSecondary}
+                        value={detail}
+                        onChangeText={(text) => updateItemDetail(index, detailIndex, text)}
+                      />
+                      <TouchableOpacity 
+                        onPress={() => removeItemDetail(index, detailIndex)}
+                        style={styles.removeDetailBtn}
+                      >
+                        <Ionicons name="close-circle" size={18} color={COLORS.textSecondary} />
+                      </TouchableOpacity>
+                    </View>
+                  ))}
+                  <TouchableOpacity 
+                    style={styles.addDetailBtn} 
+                    onPress={() => addItemDetail(index)}
+                  >
+                    <Ionicons name="add" size={16} color={COLORS.primary} />
+                    <Text style={styles.addDetailText}>Add bullet point</Text>
+                  </TouchableOpacity>
+                </View>
+
                 <View style={styles.row}>
                   <View style={[styles.inputGroup, { flex: 1, marginRight: 4 }]}>
                     <Text style={styles.miniLabel}>Qty</Text>
@@ -2733,6 +2804,59 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '600',
     color: COLORS.textSecondary,
+  },
+  itemDetailsSection: {
+    marginTop: 8,
+    marginBottom: 12,
+    paddingTop: 8,
+    borderTopWidth: 1,
+    borderTopColor: COLORS.border,
+  },
+  itemDetailsHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginBottom: 8,
+  },
+  itemDetailsLabel: {
+    fontSize: 12,
+    color: COLORS.textSecondary,
+  },
+  detailRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 6,
+    gap: 8,
+  },
+  bulletPoint: {
+    fontSize: 16,
+    color: COLORS.primary,
+    fontWeight: 'bold',
+    width: 16,
+  },
+  detailInput: {
+    flex: 1,
+    backgroundColor: COLORS.background,
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 14,
+    color: COLORS.text,
+  },
+  removeDetailBtn: {
+    padding: 4,
+  },
+  addDetailBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingVertical: 8,
+    paddingHorizontal: 4,
+  },
+  addDetailText: {
+    fontSize: 13,
+    color: COLORS.primary,
+    fontWeight: '500',
   },
   addLineButton: {
     flexDirection: 'row',

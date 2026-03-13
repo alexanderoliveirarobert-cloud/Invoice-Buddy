@@ -115,6 +115,7 @@ class Client(ClientBase):
 # Line Item Model
 class LineItem(BaseModel):
     description: str
+    details: Optional[List[str]] = None  # Bullet list details for the item
     quantity: float = 1.0
     unit_price: float = 0.0
     total: float = 0.0
