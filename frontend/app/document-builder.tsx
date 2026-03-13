@@ -763,29 +763,65 @@ export default function DocumentBuilderScreen() {
     setIsExporting(true);
     try {
       const html = generatePdfHtml(document, user, selectedLayout, customLogo, customColors);
-      const { uri } = await Print.printToFileAsync({ html });
       
-      // Create a more user-friendly filename
-      const fileName = `${document.document_type}_${document.document_number}.pdf`;
-      const newUri = `${FileSystem.documentDirectory}${fileName}`;
-      
-      // Copy to a permanent location
-      await FileSystem.copyAsync({ from: uri, to: newUri });
-      
-      if (await Sharing.isAvailableAsync()) {
-        await Sharing.shareAsync(newUri, {
-          mimeType: 'application/pdf',
-          dialogTitle: `Save ${document.document_type} ${document.document_number}`,
-          UTI: 'com.adobe.pdf',
-        });
-        Alert.alert('Success', `PDF saved as ${fileName}`);
+      if (Platform.OS === 'web') {
+        // For web, open print dialog which allows saving as PDF
+        const printWindow = window.open('', '_blank');
+        if (printWindow) {
+          printWindow.document.write(html);
+          printWindow.document.close();
+          printWindow.focus();
+          setTimeout(() => {
+            printWindow.print();
+          }, 500);
+          Alert.alert('Info', 'Use your browser\'s "Save as PDF" option in the print dialog');
+        } else {
+          Alert.alert('Error', 'Please allow pop-ups to download PDF');
+        }
+        setShowExportModal(false);
       } else {
-        Alert.alert('Success', `PDF saved to ${newUri}`);
+        // For mobile, use expo-print
+        const { uri } = await Print.printToFileAsync({ html });
+        
+        // Create a more user-friendly filename
+        const fileName = `${document.document_type}_${document.document_number}.pdf`;
+        const newUri = `${FileSystem.documentDirectory}${fileName}`;
+        
+        // Copy to a permanent location
+        await FileSystem.copyAsync({ from: uri, to: newUri });
+        
+        if (await Sharing.isAvailableAsync()) {
+          await Sharing.shareAsync(newUri, {
+            mimeType: 'application/pdf',
+            dialogTitle: `Save ${document.document_type} ${document.document_number}`,
+            UTI: 'com.adobe.pdf',
+          });
+        } else {
+          Alert.alert('Success', `PDF saved to ${newUri}`);
+        }
+        setShowExportModal(false);
       }
-      setShowExportModal(false);
     } catch (error) {
       console.error('Export PDF error:', error);
-      Alert.alert('Error', 'Failed to export PDF');
+      // Fallback for web
+      if (Platform.OS === 'web') {
+        try {
+          const html = generatePdfHtml(document, user, selectedLayout, customLogo, customColors);
+          const blob = new Blob([html], { type: 'text/html' });
+          const url = URL.createObjectURL(blob);
+          const a = window.document.createElement('a');
+          a.href = url;
+          a.download = `${document.document_type}_${document.document_number}.html`;
+          a.click();
+          URL.revokeObjectURL(url);
+          Alert.alert('Info', 'Document downloaded as HTML. Open and print to PDF.');
+          setShowExportModal(false);
+        } catch (e) {
+          Alert.alert('Error', 'Failed to export PDF. Try using the Preview option instead.');
+        }
+      } else {
+        Alert.alert('Error', 'Failed to export PDF');
+      }
     } finally {
       setIsExporting(false);
     }
@@ -795,65 +831,49 @@ export default function DocumentBuilderScreen() {
   const handleExportImage = async () => {
     setIsExporting(true);
     try {
-      // Request media library permissions
-      const { status } = await MediaLibrary.requestPermissionsAsync();
-      if (status !== 'granted') {
-        Alert.alert('Permission Required', 'Please grant permission to save images to your gallery');
-        setIsExporting(false);
-        return;
-      }
+      if (Platform.OS === 'web') {
+        // For web, offer to download as HTML or use screenshot
+        const html = generatePdfHtml(document, user, selectedLayout, customLogo, customColors);
+        const printWindow = window.open('', '_blank');
+        if (printWindow) {
+          printWindow.document.write(html);
+          printWindow.document.close();
+          Alert.alert('Info', 'Document opened in new tab. Use your browser to screenshot or save.');
+        } else {
+          Alert.alert('Error', 'Please allow pop-ups to view document');
+        }
+        setShowExportModal(false);
+      } else {
+        // Request media library permissions
+        const { status } = await MediaLibrary.requestPermissionsAsync();
+        if (status !== 'granted') {
+          Alert.alert('Permission Required', 'Please grant permission to save images to your gallery');
+          setIsExporting(false);
+          return;
+        }
 
-      const html = generatePdfHtml(document, user, selectedLayout, customLogo, customColors);
-      
-      // Generate PDF first, then we'll share it (on mobile, users can screenshot or use PDF)
-      // For a true image export, we create an HTML with higher resolution
-      const imageHtml = `
-        <!DOCTYPE html>
-        <html>
-        <head>
-          <meta charset="UTF-8">
-          <meta name="viewport" content="width=device-width, initial-scale=2.0">
-          <style>
-            body { margin: 0; padding: 0; }
-          </style>
-        </head>
-        <body>
-          ${html.replace('<!DOCTYPE html>', '').replace('<html>', '').replace('</html>', '').replace(/<head>[\s\S]*<\/head>/, '')}
-        </body>
-        </html>
-      `;
-      
-      const { uri } = await Print.printToFileAsync({ 
-        html,
-        width: 612,  // Standard letter width in points
-        height: 792, // Standard letter height in points
-      });
-      
-      // Save to media library
-      const asset = await MediaLibrary.createAssetAsync(uri);
-      await MediaLibrary.createAlbumAsync('Invoice Buddy', asset, false);
-      
-      Alert.alert(
-        'Success', 
-        `${document.document_type} saved to your Photos in "Invoice Buddy" album`,
-        [{ text: 'OK' }]
-      );
-      setShowExportModal(false);
+        const html = generatePdfHtml(document, user, selectedLayout, customLogo, customColors);
+        
+        const { uri } = await Print.printToFileAsync({ 
+          html,
+          width: 612,
+          height: 792,
+        });
+        
+        // Save to media library
+        const asset = await MediaLibrary.createAssetAsync(uri);
+        await MediaLibrary.createAlbumAsync('Invoice Buddy', asset, false);
+        
+        Alert.alert(
+          'Success', 
+          `${document.document_type} saved to your Photos in "Invoice Buddy" album`,
+          [{ text: 'OK' }]
+        );
+        setShowExportModal(false);
+      }
     } catch (error) {
       console.error('Export Image error:', error);
-      // Fallback: share as PDF which can be saved
-      try {
-        const html = generatePdfHtml(document, user, selectedLayout, customLogo, customColors);
-        const { uri } = await Print.printToFileAsync({ html });
-        await Sharing.shareAsync(uri, {
-          mimeType: 'application/pdf',
-          dialogTitle: `Save ${document.document_type} as Image`,
-        });
-        Alert.alert('Info', 'Document shared. You can save it or screenshot from the preview.');
-        setShowExportModal(false);
-      } catch (fallbackError) {
-        Alert.alert('Error', 'Failed to export image. Please try sharing as PDF instead.');
-      }
+      Alert.alert('Error', 'Failed to export image. Please try the PDF option instead.');
     } finally {
       setIsExporting(false);
     }
@@ -863,20 +883,61 @@ export default function DocumentBuilderScreen() {
   const handleSendEmail = async () => {
     setIsExporting(true);
     try {
-      const isAvailable = await MailComposer.isAvailableAsync();
-      if (!isAvailable) {
-        Alert.alert('Email Not Available', 'Please set up an email account on your device to send emails.');
-        setIsExporting(false);
-        return;
-      }
+      if (Platform.OS === 'web') {
+        // For web, create a mailto link
+        const subject = encodeURIComponent(`${document.document_type === 'invoice' ? 'Invoice' : 'Estimate'} #${document.document_number} from ${user?.business_name || 'Invoice Buddy'}`);
+        const body = encodeURIComponent(`
+Dear ${document.client_name},
 
-      const html = generatePdfHtml(document, user, selectedLayout, customLogo, customColors);
-      const { uri } = await Print.printToFileAsync({ html });
-      
-      // Create email subject and body
-      const subject = `${document.document_type === 'invoice' ? 'Invoice' : 'Estimate'} #${document.document_number} from ${user?.business_name || 'Invoice Buddy'}`;
-      
-      const body = `
+Please find your ${document.document_type === 'invoice' ? 'Invoice' : 'Estimate'} #${document.document_number}.
+
+Document Details:
+- Document Type: ${document.document_type === 'invoice' ? 'Invoice' : 'Estimate'}
+- Document Number: ${document.document_number}
+- Issue Date: ${document.issue_date}
+${document.due_date ? `- Due Date: ${document.due_date}` : ''}
+- Total Amount: $${document.total.toFixed(2)} CAD
+
+${document.document_type === 'invoice' && user?.interac_email ? `Payment via Interac e-Transfer: ${user.interac_email}` : ''}
+${document.document_type === 'invoice' && user?.paypal_email ? `Payment via PayPal: ${user.paypal_email}` : ''}
+
+${document.notes ? `Notes: ${document.notes}` : ''}
+
+Thank you for your business!
+
+Best regards,
+${user?.name || ''}
+${user?.business_name || ''}
+        `.trim());
+        
+        const recipient = document.client_email || '';
+        const mailtoUrl = `mailto:${recipient}?subject=${subject}&body=${body}`;
+        
+        window.open(mailtoUrl, '_self');
+        
+        Alert.alert(
+          'Email Opened', 
+          'Your email client should open. Please attach the PDF manually after downloading it.',
+          [
+            { text: 'Download PDF First', onPress: handleExportPdf },
+            { text: 'OK' }
+          ]
+        );
+        setShowExportModal(false);
+      } else {
+        const isAvailable = await MailComposer.isAvailableAsync();
+        if (!isAvailable) {
+          Alert.alert('Email Not Available', 'Please set up an email account on your device to send emails.');
+          setIsExporting(false);
+          return;
+        }
+
+        const html = generatePdfHtml(document, user, selectedLayout, customLogo, customColors);
+        const { uri } = await Print.printToFileAsync({ html });
+        
+        const subject = `${document.document_type === 'invoice' ? 'Invoice' : 'Estimate'} #${document.document_number} from ${user?.business_name || 'Invoice Buddy'}`;
+        
+        const body = `
 Dear ${document.client_name},
 
 Please find attached ${document.document_type === 'invoice' ? 'Invoice' : 'Estimate'} #${document.document_number}.
@@ -900,20 +961,21 @@ ${user?.name || ''}
 ${user?.business_name || ''}
 ${user?.business_phone ? `Phone: ${user.business_phone}` : ''}
 ${user?.business_email ? `Email: ${user.business_email}` : ''}
-      `.trim();
+        `.trim();
 
-      await MailComposer.composeAsync({
-        recipients: document.client_email ? [document.client_email] : [],
-        subject,
-        body,
-        attachments: [uri],
-        isHtml: false,
-      });
-      
-      setShowExportModal(false);
+        await MailComposer.composeAsync({
+          recipients: document.client_email ? [document.client_email] : [],
+          subject,
+          body,
+          attachments: [uri],
+          isHtml: false,
+        });
+        
+        setShowExportModal(false);
+      }
     } catch (error) {
       console.error('Send Email error:', error);
-      Alert.alert('Error', 'Failed to open email composer');
+      Alert.alert('Error', 'Failed to open email composer. Please try again.');
     } finally {
       setIsExporting(false);
     }
@@ -923,18 +985,39 @@ ${user?.business_email ? `Email: ${user.business_email}` : ''}
   const handleQuickShare = async () => {
     setIsExporting(true);
     try {
-      const html = generatePdfHtml(document, user, selectedLayout, customLogo, customColors);
-      const { uri } = await Print.printToFileAsync({ html });
-      
-      if (await Sharing.isAvailableAsync()) {
-        await Sharing.shareAsync(uri, {
-          mimeType: 'application/pdf',
-          dialogTitle: `Share ${document.document_type} ${document.document_number}`,
-        });
+      if (Platform.OS === 'web') {
+        // For web, try Web Share API first
+        const html = generatePdfHtml(document, user, selectedLayout, customLogo, customColors);
+        
+        if (navigator.share) {
+          try {
+            await navigator.share({
+              title: `${document.document_type} ${document.document_number}`,
+              text: `${document.document_type === 'invoice' ? 'Invoice' : 'Estimate'} #${document.document_number} - $${document.total.toFixed(2)} CAD`,
+            });
+            setShowExportModal(false);
+          } catch (shareError) {
+            // User cancelled or share failed, fallback to download
+            handleExportPdf();
+          }
+        } else {
+          // Web Share API not available, fallback to download
+          handleExportPdf();
+        }
       } else {
-        Alert.alert('Sharing Not Available', 'Sharing is not available on this device');
+        const html = generatePdfHtml(document, user, selectedLayout, customLogo, customColors);
+        const { uri } = await Print.printToFileAsync({ html });
+        
+        if (await Sharing.isAvailableAsync()) {
+          await Sharing.shareAsync(uri, {
+            mimeType: 'application/pdf',
+            dialogTitle: `Share ${document.document_type} ${document.document_number}`,
+          });
+        } else {
+          Alert.alert('Sharing Not Available', 'Sharing is not available on this device');
+        }
+        setShowExportModal(false);
       }
-      setShowExportModal(false);
     } catch (error) {
       console.error('Quick share error:', error);
       Alert.alert('Error', 'Failed to share document');
