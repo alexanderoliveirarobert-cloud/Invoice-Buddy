@@ -2534,17 +2534,32 @@ ${user?.business_email ? `Email: ${user.business_email}` : ''}
                 <View style={styles.previewCardBody}>
                   <Text style={styles.previewCardClient}>{document.client_name || 'Client Name'}</Text>
                   <Text style={styles.previewCardNumber}>#{document.document_number}</Text>
-                  <View style={styles.previewCardItems}>
-                    {document.line_items.slice(0, 2).map((item, idx) => (
-                      <View key={idx} style={styles.previewCardItemRow}>
-                        <Text style={styles.previewCardItemText} numberOfLines={1}>{item.description}</Text>
-                        <Text style={styles.previewCardItemAmount}>${item.total.toFixed(2)}</Text>
+                  <ScrollView style={styles.previewCardItems} showsVerticalScrollIndicator={false}>
+                    {document.line_items.slice(0, 3).map((item, idx) => (
+                      <View key={idx} style={styles.previewCardItemContainer}>
+                        <View style={styles.previewCardItemRow}>
+                          <Text style={styles.previewCardItemText} numberOfLines={2}>{item.description}</Text>
+                          <Text style={styles.previewCardItemAmount}>${item.total.toFixed(2)}</Text>
+                        </View>
+                        {item.details && item.details.length > 0 && (
+                          <View style={styles.previewCardItemDetails}>
+                            {item.details.filter(d => d.trim()).slice(0, 3).map((detail, detailIdx) => (
+                              <View key={detailIdx} style={styles.previewCardDetailRow}>
+                                <Text style={styles.previewCardBullet}>•</Text>
+                                <Text style={styles.previewCardDetailText} numberOfLines={1}>{detail}</Text>
+                              </View>
+                            ))}
+                            {item.details.filter(d => d.trim()).length > 3 && (
+                              <Text style={styles.previewCardMoreDetails}>+{item.details.filter(d => d.trim()).length - 3} more</Text>
+                            )}
+                          </View>
+                        )}
                       </View>
                     ))}
-                    {document.line_items.length > 2 && (
-                      <Text style={styles.previewCardMoreItems}>+{document.line_items.length - 2} more items</Text>
+                    {document.line_items.length > 3 && (
+                      <Text style={styles.previewCardMoreItems}>+{document.line_items.length - 3} more items</Text>
                     )}
-                  </View>
+                  </ScrollView>
                   <View style={[styles.previewCardTotalBar, { backgroundColor: customColors.primaryColor }]}>
                     <Text style={styles.previewCardTotalLabel}>TOTAL</Text>
                     <Text style={styles.previewCardTotalAmount}>${document.total.toFixed(2)}</Text>
@@ -3346,11 +3361,15 @@ const styles = StyleSheet.create({
   },
   previewCardItems: {
     flex: 1,
+    maxHeight: 150,
+  },
+  previewCardItemContainer: {
+    marginBottom: 8,
   },
   previewCardItemRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    paddingVertical: 8,
+    paddingVertical: 6,
     borderBottomWidth: 1,
     borderBottomColor: '#F3F4F6',
   },
@@ -3358,11 +3377,39 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: 13,
     color: COLORS.text,
+    marginRight: 8,
   },
   previewCardItemAmount: {
     fontSize: 13,
     fontWeight: '500',
     color: COLORS.text,
+  },
+  previewCardItemDetails: {
+    paddingLeft: 8,
+    paddingTop: 4,
+    paddingBottom: 4,
+  },
+  previewCardDetailRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    marginBottom: 2,
+  },
+  previewCardBullet: {
+    fontSize: 12,
+    color: COLORS.primary,
+    marginRight: 6,
+    fontWeight: 'bold',
+  },
+  previewCardDetailText: {
+    flex: 1,
+    fontSize: 11,
+    color: COLORS.textSecondary,
+  },
+  previewCardMoreDetails: {
+    fontSize: 10,
+    color: COLORS.textSecondary,
+    fontStyle: 'italic',
+    paddingLeft: 12,
   },
   previewCardMoreItems: {
     fontSize: 12,
