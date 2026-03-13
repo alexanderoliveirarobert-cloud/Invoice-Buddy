@@ -93,7 +93,7 @@ export default function RootLayout() {
 
     const inAuthGroup = segments[0] === 'auth-callback' || segments[0] === 'login' || segments[0] === 'onboarding';
     const inTabsGroup = segments[0] === '(tabs)';
-    const inAppScreens = ['document-builder', 'client-form', 'receipt-scanner'].includes(segments[0] as string);
+    const inAppScreens = ['document-builder', 'client-form', 'receipt-scanner', 'profit-calculator'].includes(segments[0] as string);
 
     if (isAuthenticated && user) {
       // User is authenticated
@@ -147,6 +147,14 @@ export default function RootLayout() {
           />
           <Stack.Screen 
             name="receipt-scanner" 
+            options={{ 
+              presentation: 'card',
+              headerShown: false,
+              animation: 'slide_from_right'
+            }} 
+          />
+          <Stack.Screen 
+            name="profit-calculator" 
             options={{ 
               presentation: 'card',
               headerShown: false,

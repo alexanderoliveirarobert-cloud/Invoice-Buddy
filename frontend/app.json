@@ -53,7 +53,8 @@
           "savePhotosPermission": "Allow Invoice Buddy to save invoices to your photos.",
           "isAccessMediaLocationEnabled": true
         }
-      ]
+      ],
+      "expo-mail-composer"
     ],
     "experiments": {
       "typedRoutes": true

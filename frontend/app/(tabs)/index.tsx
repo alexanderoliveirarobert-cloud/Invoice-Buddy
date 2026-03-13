@@ -180,6 +180,16 @@ export default function HomeScreen() {
               </View>
               <Text style={styles.actionLabel}>Scan Receipt</Text>
             </TouchableOpacity>
+            <TouchableOpacity 
+              style={styles.actionButton}
+              onPress={() => router.push('/profit-calculator')}
+              data-testid="profit-calculator-btn"
+            >
+              <View style={[styles.actionIcon, { backgroundColor: COLORS.success + '15' }]}>
+                <Ionicons name="calculator-outline" size={28} color={COLORS.success} />
+              </View>
+              <Text style={styles.actionLabel}>Profit Calculator</Text>
+            </TouchableOpacity>
           </View>
         </View>
 

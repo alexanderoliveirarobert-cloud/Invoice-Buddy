@@ -12,7 +12,7 @@ import subprocess
 import os
 
 # Use the correct backend URL from frontend env
-BASE_URL = "https://billing-hub-101.preview.emergentagent.com/api"
+BASE_URL = "https://invoice-profit-tool.preview.emergentagent.com/api"
 
 class InvoiceBuddyComprehensiveTester:
     def __init__(self):
