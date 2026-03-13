@@ -3315,7 +3315,7 @@ const styles = StyleSheet.create({
   previewCardContainer: {
     flex: 1,
     padding: 16,
-    maxHeight: '45%',
+    minHeight: '55%',
   },
   previewCard: {
     flex: 1,
@@ -3361,7 +3361,7 @@ const styles = StyleSheet.create({
   },
   previewCardItems: {
     flex: 1,
-    maxHeight: 150,
+    maxHeight: 220,
   },
   previewCardItemContainer: {
     marginBottom: 8,
