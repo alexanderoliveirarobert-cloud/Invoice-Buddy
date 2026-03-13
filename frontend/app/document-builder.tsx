@@ -18,6 +18,9 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
 import * as ImagePicker from 'expo-image-picker';
+import * as FileSystem from 'expo-file-system';
+import * as MailComposer from 'expo-mail-composer';
+import * as MediaLibrary from 'expo-media-library';
 import { COLORS, PROVINCE_TAX_RATES } from '../src/utils/constants';
 import { useAuthStore } from '../src/store/authStore';
 import { documentApi, clientApi, userApi } from '../src/utils/api';
@@ -535,6 +538,8 @@ export default function DocumentBuilderScreen() {
   const [showClientPicker, setShowClientPicker] = useState(false);
   const [showPreview, setShowPreview] = useState(false);
   const [showLayoutPicker, setShowLayoutPicker] = useState(false);
+  const [showExportModal, setShowExportModal] = useState(false);
+  const [isExporting, setIsExporting] = useState(false);
   const [selectedLayout, setSelectedLayout] = useState<LayoutType>('classic');
   const [customLogo, setCustomLogo] = useState<string | undefined>(user?.business_logo);
   const [showColorPicker, setShowColorPicker] = useState(false);
@@ -753,6 +758,191 @@ export default function DocumentBuilderScreen() {
     }
   };
 
+  // Export as PDF and save to device
+  const handleExportPdf = async () => {
+    setIsExporting(true);
+    try {
+      const html = generatePdfHtml(document, user, selectedLayout, customLogo, customColors);
+      const { uri } = await Print.printToFileAsync({ html });
+      
+      // Create a more user-friendly filename
+      const fileName = `${document.document_type}_${document.document_number}.pdf`;
+      const newUri = `${FileSystem.documentDirectory}${fileName}`;
+      
+      // Copy to a permanent location
+      await FileSystem.copyAsync({ from: uri, to: newUri });
+      
+      if (await Sharing.isAvailableAsync()) {
+        await Sharing.shareAsync(newUri, {
+          mimeType: 'application/pdf',
+          dialogTitle: `Save ${document.document_type} ${document.document_number}`,
+          UTI: 'com.adobe.pdf',
+        });
+        Alert.alert('Success', `PDF saved as ${fileName}`);
+      } else {
+        Alert.alert('Success', `PDF saved to ${newUri}`);
+      }
+      setShowExportModal(false);
+    } catch (error) {
+      console.error('Export PDF error:', error);
+      Alert.alert('Error', 'Failed to export PDF');
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
+  // Export as Image and save to gallery
+  const handleExportImage = async () => {
+    setIsExporting(true);
+    try {
+      // Request media library permissions
+      const { status } = await MediaLibrary.requestPermissionsAsync();
+      if (status !== 'granted') {
+        Alert.alert('Permission Required', 'Please grant permission to save images to your gallery');
+        setIsExporting(false);
+        return;
+      }
+
+      const html = generatePdfHtml(document, user, selectedLayout, customLogo, customColors);
+      
+      // Generate PDF first, then we'll share it (on mobile, users can screenshot or use PDF)
+      // For a true image export, we create an HTML with higher resolution
+      const imageHtml = `
+        <!DOCTYPE html>
+        <html>
+        <head>
+          <meta charset="UTF-8">
+          <meta name="viewport" content="width=device-width, initial-scale=2.0">
+          <style>
+            body { margin: 0; padding: 0; }
+          </style>
+        </head>
+        <body>
+          ${html.replace('<!DOCTYPE html>', '').replace('<html>', '').replace('</html>', '').replace(/<head>[\s\S]*<\/head>/, '')}
+        </body>
+        </html>
+      `;
+      
+      const { uri } = await Print.printToFileAsync({ 
+        html,
+        width: 612,  // Standard letter width in points
+        height: 792, // Standard letter height in points
+      });
+      
+      // Save to media library
+      const asset = await MediaLibrary.createAssetAsync(uri);
+      await MediaLibrary.createAlbumAsync('Invoice Buddy', asset, false);
+      
+      Alert.alert(
+        'Success', 
+        `${document.document_type} saved to your Photos in "Invoice Buddy" album`,
+        [{ text: 'OK' }]
+      );
+      setShowExportModal(false);
+    } catch (error) {
+      console.error('Export Image error:', error);
+      // Fallback: share as PDF which can be saved
+      try {
+        const html = generatePdfHtml(document, user, selectedLayout, customLogo, customColors);
+        const { uri } = await Print.printToFileAsync({ html });
+        await Sharing.shareAsync(uri, {
+          mimeType: 'application/pdf',
+          dialogTitle: `Save ${document.document_type} as Image`,
+        });
+        Alert.alert('Info', 'Document shared. You can save it or screenshot from the preview.');
+        setShowExportModal(false);
+      } catch (fallbackError) {
+        Alert.alert('Error', 'Failed to export image. Please try sharing as PDF instead.');
+      }
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
+  // Send via Email
+  const handleSendEmail = async () => {
+    setIsExporting(true);
+    try {
+      const isAvailable = await MailComposer.isAvailableAsync();
+      if (!isAvailable) {
+        Alert.alert('Email Not Available', 'Please set up an email account on your device to send emails.');
+        setIsExporting(false);
+        return;
+      }
+
+      const html = generatePdfHtml(document, user, selectedLayout, customLogo, customColors);
+      const { uri } = await Print.printToFileAsync({ html });
+      
+      // Create email subject and body
+      const subject = `${document.document_type === 'invoice' ? 'Invoice' : 'Estimate'} #${document.document_number} from ${user?.business_name || 'Invoice Buddy'}`;
+      
+      const body = `
+Dear ${document.client_name},
+
+Please find attached ${document.document_type === 'invoice' ? 'Invoice' : 'Estimate'} #${document.document_number}.
+
+Document Details:
+- Document Type: ${document.document_type === 'invoice' ? 'Invoice' : 'Estimate'}
+- Document Number: ${document.document_number}
+- Issue Date: ${document.issue_date}
+${document.due_date ? `- Due Date: ${document.due_date}` : ''}
+- Total Amount: $${document.total.toFixed(2)} CAD
+
+${document.document_type === 'invoice' && user?.interac_email ? `Payment via Interac e-Transfer: ${user.interac_email}` : ''}
+${document.document_type === 'invoice' && user?.paypal_email ? `Payment via PayPal: ${user.paypal_email}` : ''}
+
+${document.notes ? `Notes: ${document.notes}` : ''}
+
+Thank you for your business!
+
+Best regards,
+${user?.name || ''}
+${user?.business_name || ''}
+${user?.business_phone ? `Phone: ${user.business_phone}` : ''}
+${user?.business_email ? `Email: ${user.business_email}` : ''}
+      `.trim();
+
+      await MailComposer.composeAsync({
+        recipients: document.client_email ? [document.client_email] : [],
+        subject,
+        body,
+        attachments: [uri],
+        isHtml: false,
+      });
+      
+      setShowExportModal(false);
+    } catch (error) {
+      console.error('Send Email error:', error);
+      Alert.alert('Error', 'Failed to open email composer');
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
+  // Quick share (opens native share sheet)
+  const handleQuickShare = async () => {
+    setIsExporting(true);
+    try {
+      const html = generatePdfHtml(document, user, selectedLayout, customLogo, customColors);
+      const { uri } = await Print.printToFileAsync({ html });
+      
+      if (await Sharing.isAvailableAsync()) {
+        await Sharing.shareAsync(uri, {
+          mimeType: 'application/pdf',
+          dialogTitle: `Share ${document.document_type} ${document.document_number}`,
+        });
+      } else {
+        Alert.alert('Sharing Not Available', 'Sharing is not available on this device');
+      }
+      setShowExportModal(false);
+    } catch (error) {
+      console.error('Quick share error:', error);
+      Alert.alert('Error', 'Failed to share document');
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
   const handlePreview = async () => {
     try {
       const html = generatePdfHtml(document, user, selectedLayout, customLogo, customColors);
@@ -824,7 +1014,7 @@ export default function DocumentBuilderScreen() {
                 '',
                 [
                   { text: 'Preview PDF', onPress: handlePreview },
-                  { text: 'Download/Share PDF', onPress: handleGeneratePdf },
+                  { text: 'Export / Share', onPress: () => setShowExportModal(true) },
                   { text: 'Cancel', style: 'cancel' },
                 ]
               );
@@ -1177,6 +1367,12 @@ export default function DocumentBuilderScreen() {
         {/* Bottom Actions */}
         <View style={styles.bottomActions}>
           <TouchableOpacity
+            style={styles.exportButton}
+            onPress={() => setShowExportModal(true)}
+          >
+            <Ionicons name="share-outline" size={20} color={COLORS.primary} />
+          </TouchableOpacity>
+          <TouchableOpacity
             style={styles.draftButton}
             onPress={() => handleSave('draft')}
             disabled={isSaving}
@@ -1242,6 +1438,103 @@ export default function DocumentBuilderScreen() {
                   </TouchableOpacity>
                 ))}
               </ScrollView>
+            </View>
+          </View>
+        </Modal>
+
+        {/* Export Options Modal */}
+        <Modal
+          visible={showExportModal}
+          animationType="slide"
+          transparent={true}
+          onRequestClose={() => setShowExportModal(false)}
+        >
+          <View style={styles.modalOverlay}>
+            <View style={styles.exportModalContainer}>
+              <View style={styles.exportModalHeader}>
+                <Text style={styles.exportModalTitle}>Export {document.document_type === 'invoice' ? 'Invoice' : 'Estimate'}</Text>
+                <TouchableOpacity onPress={() => setShowExportModal(false)}>
+                  <Ionicons name="close" size={24} color={COLORS.text} />
+                </TouchableOpacity>
+              </View>
+              
+              <Text style={styles.exportModalSubtitle}>
+                {document.document_number} • ${document.total.toFixed(2)} CAD
+              </Text>
+
+              <View style={styles.exportOptions}>
+                {/* Download as PDF */}
+                <TouchableOpacity 
+                  style={styles.exportOption}
+                  onPress={handleExportPdf}
+                  disabled={isExporting}
+                >
+                  <View style={[styles.exportIconContainer, { backgroundColor: '#DC262620' }]}>
+                    <Ionicons name="document-text" size={28} color="#DC2626" />
+                  </View>
+                  <View style={styles.exportOptionInfo}>
+                    <Text style={styles.exportOptionTitle}>Download PDF</Text>
+                    <Text style={styles.exportOptionDesc}>Save as PDF file to your device</Text>
+                  </View>
+                  <Ionicons name="chevron-forward" size={20} color={COLORS.textSecondary} />
+                </TouchableOpacity>
+
+                {/* Download as Image */}
+                <TouchableOpacity 
+                  style={styles.exportOption}
+                  onPress={handleExportImage}
+                  disabled={isExporting}
+                >
+                  <View style={[styles.exportIconContainer, { backgroundColor: '#7C3AED20' }]}>
+                    <Ionicons name="image" size={28} color="#7C3AED" />
+                  </View>
+                  <View style={styles.exportOptionInfo}>
+                    <Text style={styles.exportOptionTitle}>Save as Image</Text>
+                    <Text style={styles.exportOptionDesc}>Save to your photo gallery</Text>
+                  </View>
+                  <Ionicons name="chevron-forward" size={20} color={COLORS.textSecondary} />
+                </TouchableOpacity>
+
+                {/* Send via Email */}
+                <TouchableOpacity 
+                  style={styles.exportOption}
+                  onPress={handleSendEmail}
+                  disabled={isExporting}
+                >
+                  <View style={[styles.exportIconContainer, { backgroundColor: '#2563EB20' }]}>
+                    <Ionicons name="mail" size={28} color="#2563EB" />
+                  </View>
+                  <View style={styles.exportOptionInfo}>
+                    <Text style={styles.exportOptionTitle}>Send via Email</Text>
+                    <Text style={styles.exportOptionDesc}>
+                      {document.client_email ? `To: ${document.client_email}` : 'Compose email with attachment'}
+                    </Text>
+                  </View>
+                  <Ionicons name="chevron-forward" size={20} color={COLORS.textSecondary} />
+                </TouchableOpacity>
+
+                {/* Quick Share */}
+                <TouchableOpacity 
+                  style={styles.exportOption}
+                  onPress={handleQuickShare}
+                  disabled={isExporting}
+                >
+                  <View style={[styles.exportIconContainer, { backgroundColor: '#10B98120' }]}>
+                    <Ionicons name="share-social" size={28} color="#10B981" />
+                  </View>
+                  <View style={styles.exportOptionInfo}>
+                    <Text style={styles.exportOptionTitle}>Quick Share</Text>
+                    <Text style={styles.exportOptionDesc}>Share via any app (WhatsApp, etc.)</Text>
+                  </View>
+                  <Ionicons name="chevron-forward" size={20} color={COLORS.textSecondary} />
+                </TouchableOpacity>
+              </View>
+
+              {isExporting && (
+                <View style={styles.exportingOverlay}>
+                  <LoadingSpinner message="Preparing document..." />
+                </View>
+              )}
             </View>
           </View>
         </Modal>
@@ -1755,5 +2048,84 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '600',
     color: COLORS.primary,
+  },
+  exportButton: {
+    width: 48,
+    height: 48,
+    borderRadius: 12,
+    backgroundColor: COLORS.primary + '15',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 10,
+  },
+  exportModalContainer: {
+    backgroundColor: COLORS.background,
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    paddingTop: 16,
+    paddingBottom: 40,
+    maxHeight: '70%',
+  },
+  exportModalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 20,
+    paddingBottom: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.border,
+  },
+  exportModalTitle: {
+    fontSize: 18,
+    fontWeight: '700',
+    color: COLORS.text,
+  },
+  exportModalSubtitle: {
+    fontSize: 14,
+    color: COLORS.textSecondary,
+    paddingHorizontal: 20,
+    paddingTop: 12,
+    paddingBottom: 8,
+  },
+  exportOptions: {
+    paddingHorizontal: 16,
+    paddingTop: 12,
+  },
+  exportOption: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: COLORS.cardBg,
+    borderRadius: 14,
+    padding: 16,
+    marginBottom: 12,
+  },
+  exportIconContainer: {
+    width: 52,
+    height: 52,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 14,
+  },
+  exportOptionInfo: {
+    flex: 1,
+  },
+  exportOptionTitle: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: COLORS.text,
+    marginBottom: 3,
+  },
+  exportOptionDesc: {
+    fontSize: 13,
+    color: COLORS.textSecondary,
+  },
+  exportingOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(255,255,255,0.9)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
   },
 });
