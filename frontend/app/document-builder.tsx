@@ -23,8 +23,16 @@ import { useAuthStore } from '../src/store/authStore';
 import { documentApi, clientApi, userApi } from '../src/utils/api';
 import { Document, DocumentCreate, DocumentType, LineItem, Client } from '../src/types';
 import { LoadingSpinner } from '../src/components/LoadingSpinner';
+import { ColorPicker } from '../src/components/ColorPicker';
 
 type LayoutType = 'classic' | 'modern' | 'minimal';
+
+interface CustomColors {
+  primaryColor: string;
+  accentColor: string;
+  textColor: string;
+  headerTextColor: string;
+}
 
 const LAYOUTS = [
   { id: 'classic' as LayoutType, name: 'Classic', description: 'Traditional professional look' },
@@ -32,11 +40,33 @@ const LAYOUTS = [
   { id: 'minimal' as LayoutType, name: 'Minimal', description: 'Simple and elegant' },
 ];
 
+const DEFAULT_COLORS: Record<LayoutType, CustomColors> = {
+  classic: {
+    primaryColor: '#1A3557',
+    accentColor: '#F4841E',
+    textColor: '#1C1C1E',
+    headerTextColor: '#FFFFFF',
+  },
+  modern: {
+    primaryColor: '#2563EB',
+    accentColor: '#10B981',
+    textColor: '#1C1C1E',
+    headerTextColor: '#FFFFFF',
+  },
+  minimal: {
+    primaryColor: '#374151',
+    accentColor: '#6B7280',
+    textColor: '#374151',
+    headerTextColor: '#374151',
+  },
+};
+
 const generatePdfHtml = (
   doc: DocumentCreate,
   user: any,
   layout: LayoutType = 'classic',
-  customLogo?: string
+  customLogo?: string,
+  customColors?: CustomColors
 ) => {
   // Better logo handling - supports square, wide, and tall logos
   const logoHtml = customLogo || user?.business_logo 
@@ -63,24 +93,31 @@ const generatePdfHtml = (
     paymentMethods.push(`<p><strong>Interac e-Transfer:</strong> ${user.interac_email}</p>`);
   }
 
-  // Layout-specific styles
+  // Layout-specific styles - use custom colors if provided
+  const colors = customColors || DEFAULT_COLORS[layout];
   const layoutStyles = {
     classic: {
-      primaryColor: '#1A3557',
-      accentColor: '#F4841E',
-      headerBg: '#1A3557',
+      primaryColor: colors.primaryColor,
+      accentColor: colors.accentColor,
+      headerBg: colors.primaryColor,
+      textColor: colors.textColor,
+      headerTextColor: colors.headerTextColor,
       fontFamily: "'Georgia', serif",
     },
     modern: {
-      primaryColor: '#2563EB',
-      accentColor: '#10B981',
-      headerBg: '#2563EB',
+      primaryColor: colors.primaryColor,
+      accentColor: colors.accentColor,
+      headerBg: colors.primaryColor,
+      textColor: colors.textColor,
+      headerTextColor: colors.headerTextColor,
       fontFamily: "'Helvetica Neue', Arial, sans-serif",
     },
     minimal: {
-      primaryColor: '#374151',
-      accentColor: '#6B7280',
+      primaryColor: colors.primaryColor,
+      accentColor: colors.accentColor,
       headerBg: '#F9FAFB',
+      textColor: colors.textColor,
+      headerTextColor: colors.headerTextColor,
       fontFamily: "'Inter', 'SF Pro Display', sans-serif",
     },
   };
@@ -94,7 +131,7 @@ const generatePdfHtml = (
       <head>
         <meta charset="UTF-8">
         <style>
-          body { font-family: ${style.fontFamily}; margin: 0; padding: 50px; color: #1C1C1E; font-size: 14px; line-height: 1.6; }
+          body { font-family: ${style.fontFamily}; margin: 0; padding: 50px; color: ${style.textColor}; font-size: 14px; line-height: 1.6; }
           .header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 50px; padding-bottom: 30px; border-bottom: 1px solid #E5E7EB; }
           .logo-section { }
           .logo { margin-bottom: 10px; }
@@ -102,19 +139,19 @@ const generatePdfHtml = (
           .document-info { text-align: right; }
           .document-type { font-size: 14px; text-transform: uppercase; letter-spacing: 2px; color: ${style.accentColor}; margin-bottom: 5px; }
           .document-number { font-size: 28px; font-weight: 300; color: ${style.primaryColor}; }
-          .dates { margin-top: 15px; font-size: 13px; color: #6B7280; }
+          .dates { margin-top: 15px; font-size: 13px; color: ${style.textColor}; opacity: 0.7; }
           .bill-to { margin-bottom: 40px; }
-          .bill-to-label { font-size: 11px; text-transform: uppercase; letter-spacing: 1px; color: #9CA3AF; margin-bottom: 8px; }
-          .client-name { font-size: 18px; color: #1C1C1E; }
-          .client-details { color: #6B7280; font-size: 14px; }
+          .bill-to-label { font-size: 11px; text-transform: uppercase; letter-spacing: 1px; color: ${style.textColor}; opacity: 0.5; margin-bottom: 8px; }
+          .client-name { font-size: 18px; color: ${style.textColor}; }
+          .client-details { color: ${style.textColor}; opacity: 0.7; font-size: 14px; }
           table { width: 100%; border-collapse: collapse; margin-bottom: 30px; }
-          th { padding: 15px 12px; text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: 1px; color: #9CA3AF; border-bottom: 1px solid #E5E7EB; font-weight: 500; }
-          td { padding: 15px 12px; border-bottom: 1px solid #F3F4F6; }
+          th { padding: 15px 12px; text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: 1px; color: ${style.textColor}; opacity: 0.5; border-bottom: 1px solid #E5E7EB; font-weight: 500; }
+          td { padding: 15px 12px; border-bottom: 1px solid #F3F4F6; color: ${style.textColor}; }
           .totals { margin-left: auto; width: 280px; }
-          .total-row { display: flex; justify-content: space-between; padding: 10px 0; font-size: 14px; }
-          .grand-total { font-size: 20px; font-weight: 600; color: ${style.primaryColor}; border-top: 2px solid #1C1C1E; margin-top: 10px; padding-top: 15px; }
-          .notes { margin-top: 40px; padding-top: 30px; border-top: 1px solid #E5E7EB; font-size: 13px; color: #6B7280; }
-          .footer { margin-top: 50px; text-align: center; font-size: 12px; color: #9CA3AF; }
+          .total-row { display: flex; justify-content: space-between; padding: 10px 0; font-size: 14px; color: ${style.textColor}; }
+          .grand-total { font-size: 20px; font-weight: 600; color: ${style.primaryColor}; border-top: 2px solid ${style.textColor}; margin-top: 10px; padding-top: 15px; }
+          .notes { margin-top: 40px; padding-top: 30px; border-top: 1px solid #E5E7EB; font-size: 13px; color: ${style.textColor}; opacity: 0.7; }
+          .footer { margin-top: 50px; text-align: center; font-size: 12px; color: ${style.textColor}; opacity: 0.5; }
         </style>
       </head>
       <body>
@@ -163,32 +200,32 @@ const generatePdfHtml = (
       <head>
         <meta charset="UTF-8">
         <style>
-          body { font-family: ${style.fontFamily}; margin: 0; padding: 0; color: #1C1C1E; font-size: 14px; }
-          .header-bar { background: linear-gradient(135deg, ${style.primaryColor}, ${style.accentColor}); padding: 40px; color: white; }
+          body { font-family: ${style.fontFamily}; margin: 0; padding: 0; color: ${style.textColor}; font-size: 14px; }
+          .header-bar { background: linear-gradient(135deg, ${style.primaryColor}, ${style.accentColor}); padding: 40px; color: ${style.headerTextColor}; }
           .header-content { display: flex; justify-content: space-between; align-items: center; }
           .logo-section { display: flex; align-items: center; gap: 20px; }
           .logo { background: white; padding: 10px; border-radius: 10px; }
           .logo img { max-width: 100px; max-height: 60px; }
-          .company-name { font-size: 28px; font-weight: 700; }
+          .company-name { font-size: 28px; font-weight: 700; color: ${style.headerTextColor}; }
           .document-badge { background: rgba(255,255,255,0.2); padding: 15px 25px; border-radius: 10px; text-align: right; }
-          .document-type { font-size: 12px; text-transform: uppercase; letter-spacing: 2px; opacity: 0.9; }
-          .document-number { font-size: 24px; font-weight: 700; margin-top: 5px; }
+          .document-type { font-size: 12px; text-transform: uppercase; letter-spacing: 2px; opacity: 0.9; color: ${style.headerTextColor}; }
+          .document-number { font-size: 24px; font-weight: 700; margin-top: 5px; color: ${style.headerTextColor}; }
           .content { padding: 40px; }
           .info-cards { display: flex; gap: 20px; margin-bottom: 40px; }
           .info-card { flex: 1; background: #F8FAFC; border-radius: 12px; padding: 20px; }
-          .info-label { font-size: 11px; text-transform: uppercase; letter-spacing: 1px; color: #64748B; margin-bottom: 8px; }
-          .info-value { font-size: 16px; font-weight: 600; color: #1E293B; }
-          .info-sub { font-size: 14px; color: #64748B; margin-top: 4px; }
+          .info-label { font-size: 11px; text-transform: uppercase; letter-spacing: 1px; color: ${style.textColor}; opacity: 0.6; margin-bottom: 8px; }
+          .info-value { font-size: 16px; font-weight: 600; color: ${style.textColor}; }
+          .info-sub { font-size: 14px; color: ${style.textColor}; opacity: 0.7; margin-top: 4px; }
           table { width: 100%; border-collapse: collapse; margin-bottom: 30px; border-radius: 12px; overflow: hidden; }
-          th { background: ${style.primaryColor}; color: white; padding: 15px; text-align: left; font-weight: 600; }
-          td { padding: 15px; border-bottom: 1px solid #E2E8F0; }
+          th { background: ${style.primaryColor}; color: ${style.headerTextColor}; padding: 15px; text-align: left; font-weight: 600; }
+          td { padding: 15px; border-bottom: 1px solid #E2E8F0; color: ${style.textColor}; }
           tr:hover { background: #F8FAFC; }
           .totals { background: linear-gradient(135deg, #F8FAFC, #EEF2FF); border-radius: 12px; padding: 25px; margin-left: auto; width: 320px; }
-          .total-row { display: flex; justify-content: space-between; padding: 10px 0; }
+          .total-row { display: flex; justify-content: space-between; padding: 10px 0; color: ${style.textColor}; }
           .grand-total { font-size: 22px; font-weight: 700; color: ${style.primaryColor}; border-top: 2px solid ${style.primaryColor}; margin-top: 15px; padding-top: 15px; }
           .payment-box { background: linear-gradient(135deg, #FEF3C7, #FDE68A); border-radius: 12px; padding: 25px; margin-top: 30px; }
           .payment-title { font-size: 16px; font-weight: 700; color: #92400E; margin-bottom: 15px; }
-          .footer { text-align: center; padding: 30px; color: #64748B; font-size: 13px; }
+          .footer { text-align: center; padding: 30px; color: ${style.textColor}; opacity: 0.6; font-size: 13px; }
         </style>
       </head>
       <body>
@@ -247,7 +284,7 @@ const generatePdfHtml = (
           font-family: 'Helvetica Neue', Arial, sans-serif;
           margin: 0;
           padding: 40px;
-          color: #1C1C1E;
+          color: ${style.textColor};
           font-size: 14px;
         }
         .header {
@@ -261,11 +298,12 @@ const generatePdfHtml = (
         .company-name {
           font-size: 24px;
           font-weight: bold;
-          color: #1A3557;
+          color: ${style.primaryColor};
           margin-bottom: 8px;
         }
         .company-details {
-          color: #6B7280;
+          color: ${style.textColor};
+          opacity: 0.7;
           line-height: 1.6;
         }
         .document-info {
@@ -274,12 +312,13 @@ const generatePdfHtml = (
         .document-type {
           font-size: 28px;
           font-weight: bold;
-          color: #1A3557;
+          color: ${style.primaryColor};
           text-transform: uppercase;
         }
         .document-number {
           font-size: 16px;
-          color: #6B7280;
+          color: ${style.textColor};
+          opacity: 0.7;
           margin-top: 4px;
         }
         .dates {
@@ -287,7 +326,8 @@ const generatePdfHtml = (
         }
         .dates p {
           margin: 4px 0;
-          color: #6B7280;
+          color: ${style.textColor};
+          opacity: 0.7;
         }
         .bill-to {
           background-color: #F9FAFB;
@@ -297,17 +337,19 @@ const generatePdfHtml = (
         }
         .bill-to-title {
           font-size: 12px;
-          color: #6B7280;
+          color: ${style.textColor};
+          opacity: 0.6;
           text-transform: uppercase;
           margin-bottom: 8px;
         }
         .client-name {
           font-size: 18px;
           font-weight: 600;
-          color: #1C1C1E;
+          color: ${style.textColor};
         }
         .client-details {
-          color: #6B7280;
+          color: ${style.textColor};
+          opacity: 0.7;
           margin-top: 4px;
         }
         table {
@@ -316,8 +358,8 @@ const generatePdfHtml = (
           margin-bottom: 24px;
         }
         th {
-          background-color: #1A3557;
-          color: white;
+          background-color: ${style.primaryColor};
+          color: ${style.headerTextColor};
           padding: 12px;
           text-align: left;
         }
@@ -326,6 +368,9 @@ const generatePdfHtml = (
         }
         th:last-child {
           text-align: right;
+        }
+        td {
+          color: ${style.textColor};
         }
         .totals {
           margin-left: auto;
@@ -336,12 +381,13 @@ const generatePdfHtml = (
           justify-content: space-between;
           padding: 8px 0;
           border-bottom: 1px solid #E5E7EB;
+          color: ${style.textColor};
         }
         .total-row.grand-total {
           font-size: 18px;
           font-weight: bold;
-          color: #1A3557;
-          border-bottom: 2px solid #1A3557;
+          color: ${style.primaryColor};
+          border-bottom: 2px solid ${style.primaryColor};
         }
         .notes-section {
           margin-top: 30px;
@@ -351,18 +397,19 @@ const generatePdfHtml = (
         }
         .section-title {
           font-size: 12px;
-          color: #6B7280;
+          color: ${style.textColor};
+          opacity: 0.6;
           text-transform: uppercase;
           margin-bottom: 8px;
         }
         .payment-section {
           margin-top: 30px;
           padding: 20px;
-          border: 2px solid #F4841E;
+          border: 2px solid ${style.accentColor};
           border-radius: 8px;
         }
         .payment-section h3 {
-          color: #F4841E;
+          color: ${style.accentColor};
           margin: 0 0 12px 0;
         }
         .terms-section {
@@ -370,12 +417,14 @@ const generatePdfHtml = (
           padding-top: 20px;
           border-top: 1px solid #E5E7EB;
           font-size: 12px;
-          color: #6B7280;
+          color: ${style.textColor};
+          opacity: 0.7;
         }
         .footer {
           margin-top: 40px;
           text-align: center;
-          color: #6B7280;
+          color: ${style.textColor};
+          opacity: 0.6;
           font-size: 12px;
         }
       </style>
@@ -488,6 +537,8 @@ export default function DocumentBuilderScreen() {
   const [showLayoutPicker, setShowLayoutPicker] = useState(false);
   const [selectedLayout, setSelectedLayout] = useState<LayoutType>('classic');
   const [customLogo, setCustomLogo] = useState<string | undefined>(user?.business_logo);
+  const [showColorPicker, setShowColorPicker] = useState(false);
+  const [customColors, setCustomColors] = useState<CustomColors>(DEFAULT_COLORS['classic']);
   const { updateUser } = useAuthStore();
   
   const [document, setDocument] = useState<DocumentCreate>({
@@ -685,7 +736,7 @@ export default function DocumentBuilderScreen() {
 
   const handleGeneratePdf = async () => {
     try {
-      const html = generatePdfHtml(document, user, selectedLayout, customLogo);
+      const html = generatePdfHtml(document, user, selectedLayout, customLogo, customColors);
       const { uri } = await Print.printToFileAsync({ html });
       
       if (await Sharing.isAvailableAsync()) {
@@ -704,7 +755,7 @@ export default function DocumentBuilderScreen() {
 
   const handlePreview = async () => {
     try {
-      const html = generatePdfHtml(document, user, selectedLayout, customLogo);
+      const html = generatePdfHtml(document, user, selectedLayout, customLogo, customColors);
       await Print.printAsync({ html });
     } catch (error) {
       console.error('Preview error:', error);
@@ -861,7 +912,10 @@ export default function DocumentBuilderScreen() {
                       styles.layoutOption,
                       selectedLayout === layout.id && styles.layoutOptionSelected
                     ]}
-                    onPress={() => setSelectedLayout(layout.id)}
+                    onPress={() => {
+                      setSelectedLayout(layout.id);
+                      setCustomColors(DEFAULT_COLORS[layout.id]);
+                    }}
                   >
                     <View style={[
                       styles.layoutPreviewBox,
@@ -883,6 +937,44 @@ export default function DocumentBuilderScreen() {
                 ))}
               </View>
             </View>
+          </View>
+
+          {/* Color Customization Section */}
+          <View style={styles.colorCustomizationSection}>
+            <View style={styles.colorSectionHeader}>
+              <Text style={styles.sectionTitle}>Color Customization</Text>
+              <TouchableOpacity 
+                style={styles.resetColorsBtn}
+                onPress={() => setCustomColors(DEFAULT_COLORS[selectedLayout])}
+              >
+                <Ionicons name="refresh-outline" size={16} color={COLORS.primary} />
+                <Text style={styles.resetColorsText}>Reset</Text>
+              </TouchableOpacity>
+            </View>
+            
+            <Text style={styles.colorSectionSubtitle}>Design Colors</Text>
+            <ColorPicker
+              label="Primary Color (Headers, Titles)"
+              color={customColors.primaryColor}
+              onColorChange={(color) => setCustomColors(prev => ({ ...prev, primaryColor: color }))}
+            />
+            <ColorPicker
+              label="Accent Color (Highlights, Badges)"
+              color={customColors.accentColor}
+              onColorChange={(color) => setCustomColors(prev => ({ ...prev, accentColor: color }))}
+            />
+            
+            <Text style={[styles.colorSectionSubtitle, { marginTop: 16 }]}>Text Colors</Text>
+            <ColorPicker
+              label="Body Text Color"
+              color={customColors.textColor}
+              onColorChange={(color) => setCustomColors(prev => ({ ...prev, textColor: color }))}
+            />
+            <ColorPicker
+              label="Header Text Color"
+              color={customColors.headerTextColor}
+              onColorChange={(color) => setCustomColors(prev => ({ ...prev, headerTextColor: color }))}
+            />
           </View>
 
           {/* Quick Preview Button */}
@@ -1612,6 +1704,42 @@ const styles = StyleSheet.create({
   layoutNameSelected: {
     color: COLORS.primary,
     fontWeight: '600',
+  },
+  colorCustomizationSection: {
+    backgroundColor: COLORS.background,
+    borderRadius: 16,
+    padding: 16,
+    marginBottom: 16,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  colorSectionHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 16,
+  },
+  colorSectionSubtitle: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: COLORS.textSecondary,
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+    marginBottom: 10,
+  },
+  resetColorsBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    backgroundColor: COLORS.primary + '10',
+    borderRadius: 8,
+  },
+  resetColorsText: {
+    fontSize: 13,
+    color: COLORS.primary,
+    fontWeight: '500',
   },
   previewButton: {
     flexDirection: 'row',
