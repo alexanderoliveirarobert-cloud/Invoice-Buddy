@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { 
   View, 
   Text, 
@@ -9,14 +9,16 @@ import {
   Alert,
   KeyboardAvoidingView,
   Platform,
-  Modal
+  Modal,
+  ActivityIndicator
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
+import { useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { PieChart } from 'react-native-gifted-charts';
 import { COLORS } from '../src/utils/constants';
-import { documentApi } from '../src/utils/api';
+import { documentApi, profitCalcApi } from '../src/utils/api';
 import { Document } from '../src/types';
 import { LoadingSpinner } from '../src/components/LoadingSpinner';
 
@@ -26,10 +28,25 @@ interface Expense {
   amount: number;
 }
 
+interface SavedCalculation {
+  calculation_id: string;
+  invoice_id: string;
+  invoice_number: string;
+  client_name: string;
+  revenue: number;
+  expenses: { name: string; amount: number }[];
+  total_expenses: number;
+  net_profit: number;
+  profit_percentage: number;
+  created_at: string;
+  updated_at: string;
+}
+
 export default function ProfitCalculatorScreen() {
   const router = useRouter();
   
   const [isLoading, setIsLoading] = useState(true);
+  const [isSaving, setIsSaving] = useState(false);
   const [invoices, setInvoices] = useState<Document[]>([]);
   const [selectedInvoice, setSelectedInvoice] = useState<Document | null>(null);
   const [showInvoicePicker, setShowInvoicePicker] = useState(false);
@@ -38,19 +55,28 @@ export default function ProfitCalculatorScreen() {
   const [newExpenseName, setNewExpenseName] = useState('');
   const [newExpenseAmount, setNewExpenseAmount] = useState('');
 
-  useEffect(() => {
-    fetchInvoices();
-  }, []);
+  // Saved calculations state
+  const [savedCalculations, setSavedCalculations] = useState<SavedCalculation[]>([]);
+  const [showSavedList, setShowSavedList] = useState(false);
+  const [editingCalculationId, setEditingCalculationId] = useState<string | null>(null);
 
-  const fetchInvoices = async () => {
+  useFocusEffect(
+    useCallback(() => {
+      fetchData();
+    }, [])
+  );
+
+  const fetchData = async () => {
+    setIsLoading(true);
     try {
-      const data = await documentApi.getAll();
-      // Filter only invoices (not estimates) that have been sent/paid
-      const paidInvoices = data.filter(doc => doc.document_type === 'invoice');
-      setInvoices(paidInvoices);
+      const [docs, calcs] = await Promise.all([
+        documentApi.getAll(),
+        profitCalcApi.getAll(),
+      ]);
+      setInvoices(docs.filter((doc: Document) => doc.document_type === 'invoice'));
+      setSavedCalculations(calcs);
     } catch (error) {
-      console.error('Error fetching invoices:', error);
-      Alert.alert('Error', 'Failed to load invoices');
+      console.error('Error fetching data:', error);
     } finally {
       setIsLoading(false);
     }
@@ -82,8 +108,9 @@ export default function ProfitCalculatorScreen() {
   const handleSelectInvoice = (invoice: Document) => {
     setSelectedInvoice(invoice);
     setShowInvoicePicker(false);
-    // Reset expenses when selecting a new invoice
-    setExpenses([]);
+    if (!editingCalculationId) {
+      setExpenses([]);
+    }
   };
 
   const handleAddExpense = () => {
@@ -91,97 +118,181 @@ export default function ProfitCalculatorScreen() {
       Alert.alert('Error', 'Please enter an expense name');
       return;
     }
-    
     const amount = parseFloat(newExpenseAmount);
     if (isNaN(amount) || amount <= 0) {
       Alert.alert('Error', 'Please enter a valid amount');
       return;
     }
-
-    const newExpense: Expense = {
-      id: Date.now().toString(),
-      name: newExpenseName.trim(),
-      amount: amount,
-    };
-
-    setExpenses([...expenses, newExpense]);
+    setExpenses([...expenses, { id: Date.now().toString(), name: newExpenseName.trim(), amount }]);
     setNewExpenseName('');
     setNewExpenseAmount('');
     setShowAddExpense(false);
   };
 
   const handleRemoveExpense = (id: string) => {
-    Alert.alert(
-      'Remove Expense',
-      'Are you sure you want to remove this expense?',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        { 
-          text: 'Remove', 
-          style: 'destructive',
-          onPress: () => setExpenses(expenses.filter(exp => exp.id !== id))
-        },
-      ]
-    );
+    Alert.alert('Remove Expense', 'Are you sure you want to remove this expense?', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Remove', style: 'destructive', onPress: () => setExpenses(expenses.filter(e => e.id !== id)) },
+    ]);
   };
 
-  const formatCurrency = (amount: number) => {
-    return `$${amount.toFixed(2)}`;
+  const handleSave = async () => {
+    if (!selectedInvoice) {
+      Alert.alert('Error', 'Please select an invoice first');
+      return;
+    }
+    setIsSaving(true);
+    try {
+      const payload = {
+        invoice_id: selectedInvoice.document_id,
+        invoice_number: selectedInvoice.document_number,
+        client_name: selectedInvoice.client_name,
+        revenue,
+        expenses: expenses.map(e => ({ name: e.name, amount: e.amount })),
+        total_expenses: totalExpenses,
+        net_profit: netProfit,
+        profit_percentage: profitPercentage,
+      };
+
+      if (editingCalculationId) {
+        await profitCalcApi.update(editingCalculationId, payload);
+        Alert.alert('Updated', 'Profit calculation updated successfully');
+      } else {
+        const result = await profitCalcApi.create(payload);
+        setEditingCalculationId(result.calculation_id);
+        Alert.alert('Saved', 'Profit calculation saved successfully');
+      }
+      // Refresh saved list
+      const calcs = await profitCalcApi.getAll();
+      setSavedCalculations(calcs);
+    } catch (error) {
+      console.error('Save error:', error);
+      Alert.alert('Error', 'Failed to save calculation');
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleLoadCalculation = (calc: SavedCalculation) => {
+    // Find the matching invoice
+    const invoice = invoices.find(i => i.document_id === calc.invoice_id);
+    if (invoice) {
+      setSelectedInvoice(invoice);
+    } else {
+      // Build a minimal invoice-like object for display
+      setSelectedInvoice({
+        document_id: calc.invoice_id,
+        document_number: calc.invoice_number,
+        client_name: calc.client_name,
+        total: calc.revenue,
+      } as Document);
+    }
+    setExpenses(calc.expenses.map((e, i) => ({ id: `loaded_${i}_${Date.now()}`, name: e.name, amount: e.amount })));
+    setEditingCalculationId(calc.calculation_id);
+    setShowSavedList(false);
+  };
+
+  const handleNewCalculation = () => {
+    setSelectedInvoice(null);
+    setExpenses([]);
+    setEditingCalculationId(null);
+    setShowSavedList(false);
+  };
+
+  const handleDeleteCalculation = (calcId: string) => {
+    Alert.alert('Delete Calculation', 'Are you sure you want to delete this saved calculation?', [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Delete', style: 'destructive', onPress: async () => {
+          try {
+            await profitCalcApi.delete(calcId);
+            setSavedCalculations(savedCalculations.filter(c => c.calculation_id !== calcId));
+            if (editingCalculationId === calcId) {
+              handleNewCalculation();
+            }
+          } catch (error) {
+            Alert.alert('Error', 'Failed to delete calculation');
+          }
+        }
+      },
+    ]);
+  };
+
+  const formatCurrency = (amount: number) => `$${amount.toFixed(2)}`;
+
+  const formatDate = (dateStr: string) => {
+    const d = new Date(dateStr);
+    return d.toLocaleDateString('en-CA', { month: 'short', day: 'numeric', year: 'numeric' });
   };
 
   if (isLoading) {
     return (
       <SafeAreaView style={styles.container}>
-        <LoadingSpinner fullScreen message="Loading invoices..." />
+        <LoadingSpinner fullScreen message="Loading..." />
       </SafeAreaView>
     );
   }
 
   return (
     <SafeAreaView style={styles.container} data-testid="profit-calculator-screen">
-      <KeyboardAvoidingView
-        style={{ flex: 1 }}
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-      >
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
         {/* Header */}
         <View style={styles.header}>
-          <TouchableOpacity 
-            style={styles.backButton}
-            onPress={() => router.back()}
-            data-testid="profit-calc-back-btn"
-          >
+          <TouchableOpacity style={styles.backButton} onPress={() => router.back()} data-testid="profit-calc-back-btn">
             <Ionicons name="arrow-back" size={24} color={COLORS.text} />
           </TouchableOpacity>
           <Text style={styles.headerTitle}>Profit Calculator</Text>
-          <View style={{ width: 24 }} />
+          <View style={styles.headerActions}>
+            <TouchableOpacity
+              style={styles.headerBtn}
+              onPress={() => setShowSavedList(true)}
+              data-testid="saved-calcs-toggle"
+            >
+              <Ionicons name="folder-open-outline" size={22} color={COLORS.primary} />
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.headerBtn, styles.saveBtn, (!selectedInvoice || isSaving) && styles.saveBtnDisabled]}
+              onPress={handleSave}
+              disabled={!selectedInvoice || isSaving}
+              data-testid="save-calc-btn"
+            >
+              {isSaving ? (
+                <ActivityIndicator size="small" color="#fff" />
+              ) : (
+                <>
+                  <Ionicons name="save-outline" size={18} color="#fff" />
+                  <Text style={styles.saveBtnText}>{editingCalculationId ? 'Update' : 'Save'}</Text>
+                </>
+              )}
+            </TouchableOpacity>
+          </View>
         </View>
 
-        <ScrollView 
-          style={styles.content}
-          contentContainerStyle={styles.contentContainer}
-          showsVerticalScrollIndicator={false}
-        >
+        {/* Editing indicator */}
+        {editingCalculationId && (
+          <View style={styles.editingBanner}>
+            <Ionicons name="create-outline" size={16} color={COLORS.primary} />
+            <Text style={styles.editingBannerText}>
+              Editing: {selectedInvoice?.document_number} - {selectedInvoice?.client_name}
+            </Text>
+            <TouchableOpacity onPress={handleNewCalculation} data-testid="new-calc-btn">
+              <Text style={styles.newCalcLink}>+ New</Text>
+            </TouchableOpacity>
+          </View>
+        )}
+
+        <ScrollView style={styles.content} contentContainerStyle={styles.contentContainer} showsVerticalScrollIndicator={false}>
           {/* Invoice Selector */}
           <View style={styles.formSection}>
             <Text style={styles.sectionTitle}>Select Invoice</Text>
-            <TouchableOpacity 
-              style={styles.selector}
-              onPress={() => setShowInvoicePicker(true)}
-              data-testid="invoice-selector"
-            >
+            <TouchableOpacity style={styles.selector} onPress={() => setShowInvoicePicker(true)} data-testid="invoice-selector">
               {selectedInvoice ? (
                 <View style={styles.selectedInvoice}>
                   <View>
-                    <Text style={styles.selectedInvoiceNumber}>
-                      {selectedInvoice.document_number}
-                    </Text>
-                    <Text style={styles.selectedInvoiceClient}>
-                      {selectedInvoice.client_name}
-                    </Text>
+                    <Text style={styles.selectedInvoiceNumber}>{selectedInvoice.document_number}</Text>
+                    <Text style={styles.selectedInvoiceClient}>{selectedInvoice.client_name}</Text>
                   </View>
-                  <Text style={styles.selectedInvoiceAmount}>
-                    {formatCurrency(selectedInvoice.total)}
-                  </Text>
+                  <Text style={styles.selectedInvoiceAmount}>{formatCurrency(selectedInvoice.total)}</Text>
                 </View>
               ) : (
                 <View style={styles.selectorPlaceholder}>
@@ -254,23 +365,16 @@ export default function ProfitCalculatorScreen() {
           <View style={styles.formSection}>
             <View style={styles.expenseHeader}>
               <Text style={styles.sectionTitle}>Expenses</Text>
-              <TouchableOpacity 
-                style={styles.addExpenseButton}
-                onPress={() => setShowAddExpense(true)}
-                data-testid="add-expense-btn"
-              >
+              <TouchableOpacity style={styles.addExpenseButton} onPress={() => setShowAddExpense(true)} data-testid="add-expense-btn">
                 <Ionicons name="add" size={20} color={COLORS.primary} />
                 <Text style={styles.addExpenseText}>Add Expense</Text>
               </TouchableOpacity>
             </View>
-            
             {expenses.length === 0 ? (
               <View style={styles.emptyExpenses}>
                 <Ionicons name="receipt-outline" size={40} color={COLORS.textSecondary} />
                 <Text style={styles.emptyExpensesText}>No expenses added yet</Text>
-                <Text style={styles.emptyExpensesSubtext}>
-                  Tap "Add Expense" to track your costs
-                </Text>
+                <Text style={styles.emptyExpensesSubtext}>Tap "Add Expense" to track your costs</Text>
               </View>
             ) : (
               <View style={styles.expensesList}>
@@ -280,10 +384,7 @@ export default function ProfitCalculatorScreen() {
                       <Text style={styles.expenseName}>{expense.name}</Text>
                       <Text style={styles.expenseAmount}>-{formatCurrency(expense.amount)}</Text>
                     </View>
-                    <TouchableOpacity 
-                      style={styles.removeExpenseBtn}
-                      onPress={() => handleRemoveExpense(expense.id)}
-                    >
+                    <TouchableOpacity style={styles.removeExpenseBtn} onPress={() => handleRemoveExpense(expense.id)}>
                       <Ionicons name="trash-outline" size={18} color={COLORS.error || '#DC2626'} />
                     </TouchableOpacity>
                   </View>
@@ -294,12 +395,7 @@ export default function ProfitCalculatorScreen() {
         </ScrollView>
 
         {/* Invoice Picker Modal */}
-        <Modal
-          visible={showInvoicePicker}
-          animationType="slide"
-          transparent={true}
-          onRequestClose={() => setShowInvoicePicker(false)}
-        >
+        <Modal visible={showInvoicePicker} animationType="slide" transparent onRequestClose={() => setShowInvoicePicker(false)}>
           <View style={styles.modalOverlay}>
             <View style={styles.modalContainer}>
               <View style={styles.modalHeader}>
@@ -313,18 +409,13 @@ export default function ProfitCalculatorScreen() {
                   <View style={styles.emptyInvoices}>
                     <Ionicons name="document-text-outline" size={48} color={COLORS.textSecondary} />
                     <Text style={styles.emptyInvoicesText}>No invoices found</Text>
-                    <Text style={styles.emptyInvoicesSubtext}>
-                      Create an invoice first to calculate profit
-                    </Text>
+                    <Text style={styles.emptyInvoicesSubtext}>Create an invoice first to calculate profit</Text>
                   </View>
                 ) : (
                   invoices.map((invoice) => (
                     <TouchableOpacity
                       key={invoice.document_id}
-                      style={[
-                        styles.invoiceOption,
-                        selectedInvoice?.document_id === invoice.document_id && styles.invoiceOptionSelected
-                      ]}
+                      style={[styles.invoiceOption, selectedInvoice?.document_id === invoice.document_id && styles.invoiceOptionSelected]}
                       onPress={() => handleSelectInvoice(invoice)}
                     >
                       <View>
@@ -342,12 +433,7 @@ export default function ProfitCalculatorScreen() {
         </Modal>
 
         {/* Add Expense Modal */}
-        <Modal
-          visible={showAddExpense}
-          animationType="slide"
-          transparent={true}
-          onRequestClose={() => setShowAddExpense(false)}
-        >
+        <Modal visible={showAddExpense} animationType="slide" transparent onRequestClose={() => setShowAddExpense(false)}>
           <View style={styles.modalOverlay}>
             <View style={styles.modalContainer}>
               <View style={styles.modalHeader}>
@@ -378,13 +464,79 @@ export default function ProfitCalculatorScreen() {
                     keyboardType="decimal-pad"
                   />
                 </View>
-                <TouchableOpacity 
-                  style={styles.addButton}
-                  onPress={handleAddExpense}
-                >
+                <TouchableOpacity style={styles.addButton} onPress={handleAddExpense}>
                   <Text style={styles.addButtonText}>Add Expense</Text>
                 </TouchableOpacity>
               </View>
+            </View>
+          </View>
+        </Modal>
+
+        {/* Saved Calculations Modal */}
+        <Modal visible={showSavedList} animationType="slide" transparent onRequestClose={() => setShowSavedList(false)}>
+          <View style={styles.modalOverlay}>
+            <View style={[styles.modalContainer, { maxHeight: '80%' }]}>
+              <View style={styles.modalHeader}>
+                <Text style={styles.modalTitle}>Saved Calculations</Text>
+                <TouchableOpacity onPress={() => setShowSavedList(false)}>
+                  <Ionicons name="close" size={24} color={COLORS.text} />
+                </TouchableOpacity>
+              </View>
+
+              {/* New Calculation button at top of list */}
+              <TouchableOpacity style={styles.newCalcRow} onPress={handleNewCalculation} data-testid="new-calc-from-list">
+                <Ionicons name="add-circle-outline" size={22} color={COLORS.primary} />
+                <Text style={styles.newCalcRowText}>New Calculation</Text>
+              </TouchableOpacity>
+
+              <ScrollView style={styles.modalContent}>
+                {savedCalculations.length === 0 ? (
+                  <View style={styles.emptyInvoices}>
+                    <Ionicons name="calculator-outline" size={48} color={COLORS.textSecondary} />
+                    <Text style={styles.emptyInvoicesText}>No saved calculations</Text>
+                    <Text style={styles.emptyInvoicesSubtext}>Save a calculation to see it here</Text>
+                  </View>
+                ) : (
+                  savedCalculations.map((calc) => (
+                    <View key={calc.calculation_id} style={[styles.savedCalcItem, editingCalculationId === calc.calculation_id && styles.savedCalcItemActive]}>
+                      <TouchableOpacity
+                        style={styles.savedCalcContent}
+                        onPress={() => handleLoadCalculation(calc)}
+                        data-testid={`saved-calc-${calc.calculation_id}`}
+                      >
+                        <View style={styles.savedCalcTop}>
+                          <Text style={styles.savedCalcInvoice}>{calc.invoice_number}</Text>
+                          <Text style={styles.savedCalcDate}>{formatDate(calc.updated_at)}</Text>
+                        </View>
+                        <Text style={styles.savedCalcClient}>{calc.client_name}</Text>
+                        <View style={styles.savedCalcNumbers}>
+                          <View style={styles.savedCalcStat}>
+                            <Text style={styles.savedCalcStatLabel}>Revenue</Text>
+                            <Text style={[styles.savedCalcStatValue, { color: COLORS.primary }]}>{formatCurrency(calc.revenue)}</Text>
+                          </View>
+                          <View style={styles.savedCalcStat}>
+                            <Text style={styles.savedCalcStatLabel}>Expenses</Text>
+                            <Text style={[styles.savedCalcStatValue, { color: COLORS.error }]}>{formatCurrency(calc.total_expenses)}</Text>
+                          </View>
+                          <View style={styles.savedCalcStat}>
+                            <Text style={styles.savedCalcStatLabel}>Profit</Text>
+                            <Text style={[styles.savedCalcStatValue, { color: calc.net_profit >= 0 ? COLORS.success : COLORS.error }]}>
+                              {formatCurrency(calc.net_profit)}
+                            </Text>
+                          </View>
+                        </View>
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        style={styles.savedCalcDelete}
+                        onPress={() => handleDeleteCalculation(calc.calculation_id)}
+                        data-testid={`delete-calc-${calc.calculation_id}`}
+                      >
+                        <Ionicons name="trash-outline" size={18} color={COLORS.error} />
+                      </TouchableOpacity>
+                    </View>
+                  ))
+                )}
+              </ScrollView>
             </View>
           </View>
         </Modal>
@@ -414,6 +566,56 @@ const styles = StyleSheet.create({
     fontSize: 18,
     fontWeight: '700',
     color: COLORS.text,
+    flex: 1,
+    textAlign: 'center',
+  },
+  headerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  headerBtn: {
+    padding: 8,
+    borderRadius: 10,
+    backgroundColor: COLORS.primary + '12',
+  },
+  saveBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: COLORS.primary,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 20,
+  },
+  saveBtnDisabled: {
+    opacity: 0.5,
+  },
+  saveBtnText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#fff',
+  },
+  editingBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    backgroundColor: COLORS.primary + '08',
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.border,
+  },
+  editingBannerText: {
+    flex: 1,
+    fontSize: 13,
+    color: COLORS.text,
+    fontWeight: '500',
+  },
+  newCalcLink: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: COLORS.primary,
   },
   content: {
     flex: 1,
@@ -741,5 +943,80 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '600',
     color: '#fff',
+  },
+  // Saved calculations styles
+  newCalcRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 20,
+    paddingVertical: 14,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.border,
+  },
+  newCalcRowText: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: COLORS.primary,
+  },
+  savedCalcItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: COLORS.cardBg,
+    borderRadius: 12,
+    marginBottom: 10,
+    overflow: 'hidden',
+  },
+  savedCalcItemActive: {
+    borderWidth: 2,
+    borderColor: COLORS.primary,
+  },
+  savedCalcContent: {
+    flex: 1,
+    padding: 14,
+  },
+  savedCalcTop: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 4,
+  },
+  savedCalcInvoice: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: COLORS.text,
+  },
+  savedCalcDate: {
+    fontSize: 12,
+    color: COLORS.textSecondary,
+  },
+  savedCalcClient: {
+    fontSize: 14,
+    color: COLORS.textSecondary,
+    marginBottom: 10,
+  },
+  savedCalcNumbers: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+  },
+  savedCalcStat: {
+    alignItems: 'center',
+  },
+  savedCalcStatLabel: {
+    fontSize: 11,
+    color: COLORS.textSecondary,
+    textTransform: 'uppercase',
+    letterSpacing: 0.3,
+    marginBottom: 2,
+  },
+  savedCalcStatValue: {
+    fontSize: 15,
+    fontWeight: '700',
+  },
+  savedCalcDelete: {
+    padding: 16,
+    justifyContent: 'center',
+    borderLeftWidth: 1,
+    borderLeftColor: COLORS.border,
   },
 });

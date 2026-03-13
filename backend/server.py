@@ -784,6 +784,98 @@ async def get_subscription_status(user: User = Depends(get_current_user)):
         "invoices_remaining": max(0, 5 - user.invoice_count) if not user.is_pro else None
     }
 
+# ============== Profit Calculation Models ==============
+
+class ExpenseItem(BaseModel):
+    name: str
+    amount: float
+
+class ProfitCalculationBase(BaseModel):
+    invoice_id: str
+    invoice_number: str
+    client_name: str
+    revenue: float
+    expenses: List[ExpenseItem] = []
+    total_expenses: float = 0.0
+    net_profit: float = 0.0
+    profit_percentage: float = 0.0
+
+class ProfitCalculationCreate(ProfitCalculationBase):
+    pass
+
+class ProfitCalculation(ProfitCalculationBase):
+    calculation_id: str
+    user_id: str
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    updated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+# ============== Profit Calculation Endpoints ==============
+
+@api_router.get("/profit-calculations")
+async def get_profit_calculations(user: User = Depends(get_current_user)):
+    """Get all profit calculations for current user"""
+    calcs = await db.profit_calculations.find(
+        {"user_id": user.user_id},
+        {"_id": 0}
+    ).sort("updated_at", -1).to_list(1000)
+    return calcs
+
+@api_router.get("/profit-calculations/{calculation_id}")
+async def get_profit_calculation(calculation_id: str, user: User = Depends(get_current_user)):
+    """Get a single profit calculation"""
+    calc = await db.profit_calculations.find_one(
+        {"calculation_id": calculation_id, "user_id": user.user_id},
+        {"_id": 0}
+    )
+    if not calc:
+        raise HTTPException(status_code=404, detail="Calculation not found")
+    return calc
+
+@api_router.post("/profit-calculations")
+async def create_profit_calculation(data: ProfitCalculationCreate, user: User = Depends(get_current_user)):
+    """Create a new profit calculation"""
+    calc = ProfitCalculation(
+        calculation_id=f"calc_{uuid.uuid4().hex[:12]}",
+        user_id=user.user_id,
+        **data.dict()
+    )
+    await db.profit_calculations.insert_one(calc.dict())
+    result = calc.dict()
+    return result
+
+@api_router.put("/profit-calculations/{calculation_id}")
+async def update_profit_calculation(
+    calculation_id: str,
+    data: ProfitCalculationCreate,
+    user: User = Depends(get_current_user)
+):
+    """Update an existing profit calculation"""
+    update_data = data.dict()
+    update_data["updated_at"] = datetime.now(timezone.utc)
+
+    result = await db.profit_calculations.update_one(
+        {"calculation_id": calculation_id, "user_id": user.user_id},
+        {"$set": update_data}
+    )
+    if result.matched_count == 0:
+        raise HTTPException(status_code=404, detail="Calculation not found")
+
+    calc = await db.profit_calculations.find_one(
+        {"calculation_id": calculation_id, "user_id": user.user_id},
+        {"_id": 0}
+    )
+    return calc
+
+@api_router.delete("/profit-calculations/{calculation_id}")
+async def delete_profit_calculation(calculation_id: str, user: User = Depends(get_current_user)):
+    """Delete a profit calculation"""
+    result = await db.profit_calculations.delete_one(
+        {"calculation_id": calculation_id, "user_id": user.user_id}
+    )
+    if result.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="Calculation not found")
+    return {"success": True}
+
 # ============== Root Endpoint ==============
 
 @api_router.get("/")

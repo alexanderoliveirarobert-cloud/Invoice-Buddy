@@ -286,3 +286,42 @@ export const subscriptionApi = {
     return response.json();
   },
 };
+
+// Profit Calculation API
+export const profitCalcApi = {
+  getAll: async () => {
+    const response = await apiFetch('/profit-calculations');
+    if (!response.ok) throw new Error('Failed to fetch profit calculations');
+    return response.json();
+  },
+
+  get: async (calculationId: string) => {
+    const response = await apiFetch(`/profit-calculations/${calculationId}`);
+    if (!response.ok) throw new Error('Calculation not found');
+    return response.json();
+  },
+
+  create: async (data: any) => {
+    const response = await apiFetch('/profit-calculations', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+    if (!response.ok) throw new Error('Failed to save calculation');
+    return response.json();
+  },
+
+  update: async (calculationId: string, data: any) => {
+    const response = await apiFetch(`/profit-calculations/${calculationId}`, {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    });
+    if (!response.ok) throw new Error('Failed to update calculation');
+    return response.json();
+  },
+
+  delete: async (calculationId: string) => {
+    const response = await apiFetch(`/profit-calculations/${calculationId}`, { method: 'DELETE' });
+    if (!response.ok) throw new Error('Failed to delete calculation');
+    return response.json();
+  },
+};
