@@ -39,6 +39,14 @@ Mobile app for Canadian tradespeople to create professional invoices, estimates,
   - Donut pie chart (react-native-gifted-charts)
   - Navigation from home screen Quick Actions
   - Route registered in _layout.tsx
+  - **Save/Load/Edit profit calculations** (persisted to backend)
+  - Save button in header (creates new or updates existing)
+  - Toggle menu (folder icon) opens list of all saved calculations
+  - Each saved item shows date, revenue, expenses, net profit
+  - Click to load and edit, then save to update
+  - Delete saved calculations
+  - "Editing" banner with "+ New" shortcut
+  - Full CRUD backend: POST/GET/PUT/DELETE /api/profit-calculations
 
 ## Key Files
 - `frontend/app/profit-calculator.tsx` - Profit Calculator screen
