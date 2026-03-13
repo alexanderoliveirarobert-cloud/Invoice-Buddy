@@ -780,29 +780,27 @@ export default function DocumentBuilderScreen() {
         }
         setShowExportModal(false);
       } else {
-        // For mobile, use expo-print
-        const { uri } = await Print.printToFileAsync({ html });
+        // For mobile, use expo-print with proper dimensions
+        const { uri } = await Print.printToFileAsync({ 
+          html,
+          width: 612,  // 8.5 inches at 72 DPI (letter size)
+          height: 792  // 11 inches at 72 DPI
+        });
         
-        // Create a more user-friendly filename
-        const fileName = `${document.document_type}_${document.document_number}.pdf`;
-        const newUri = `${FileSystem.documentDirectory}${fileName}`;
-        
-        // Copy to a permanent location
-        await FileSystem.copyAsync({ from: uri, to: newUri });
-        
+        // Share directly from the temporary location (no copy needed)
         if (await Sharing.isAvailableAsync()) {
-          await Sharing.shareAsync(newUri, {
+          await Sharing.shareAsync(uri, {
             mimeType: 'application/pdf',
             dialogTitle: `Save ${document.document_type} ${document.document_number}`,
             UTI: 'com.adobe.pdf',
           });
         } else {
-          Alert.alert('Success', `PDF saved to ${newUri}`);
+          Alert.alert('PDF Generated', 'PDF created but sharing is not available on this device');
         }
         setShowExportModal(false);
       }
-    } catch (error) {
-      console.error('Export PDF error:', error);
+    } catch (error: any) {
+      console.error('Export PDF error:', error, error?.message);
       // Fallback for web
       if (Platform.OS === 'web') {
         try {
@@ -820,7 +818,18 @@ export default function DocumentBuilderScreen() {
           Alert.alert('Error', 'Failed to export PDF. Try using the Preview option instead.');
         }
       } else {
-        Alert.alert('Error', 'Failed to export PDF');
+        // Mobile fallback - try opening print preview instead
+        try {
+          const html = generatePdfHtml(document, user, selectedLayout, customLogo, customColors);
+          await Print.printAsync({ html });
+          setShowExportModal(false);
+        } catch (printError) {
+          Alert.alert(
+            'Export Issue', 
+            'PDF export may have limited functionality in Expo Go. For full PDF support, please use the "Preview PDF" option from the menu, or test on a production build.',
+            [{ text: 'OK' }]
+          );
+        }
       }
     } finally {
       setIsExporting(false);
@@ -932,8 +941,13 @@ ${user?.business_name || ''}
           return;
         }
 
+        // Generate PDF with proper dimensions
         const html = generatePdfHtml(document, user, selectedLayout, customLogo, customColors);
-        const { uri } = await Print.printToFileAsync({ html });
+        const { uri } = await Print.printToFileAsync({ 
+          html,
+          width: 612,
+          height: 792
+        });
         
         const subject = `${document.document_type === 'invoice' ? 'Invoice' : 'Estimate'} #${document.document_number} from ${user?.business_name || 'Invoice Buddy'}`;
         
@@ -973,9 +987,35 @@ ${user?.business_email ? `Email: ${user.business_email}` : ''}
         
         setShowExportModal(false);
       }
-    } catch (error) {
-      console.error('Send Email error:', error);
-      Alert.alert('Error', 'Failed to open email composer. Please try again.');
+    } catch (error: any) {
+      console.error('Send Email error:', error, error?.message);
+      // Fallback - try without attachment
+      Alert.alert(
+        'Email Issue',
+        'Could not attach PDF. Would you like to open email without attachment?',
+        [
+          { text: 'Cancel', style: 'cancel' },
+          { 
+            text: 'Open Email', 
+            onPress: async () => {
+              try {
+                const subject = `${document.document_type === 'invoice' ? 'Invoice' : 'Estimate'} #${document.document_number} from ${user?.business_name || 'Invoice Buddy'}`;
+                const body = `Dear ${document.client_name},\n\nPlease find Invoice #${document.document_number} for $${document.total.toFixed(2)} CAD.\n\nThank you!`;
+                
+                await MailComposer.composeAsync({
+                  recipients: document.client_email ? [document.client_email] : [],
+                  subject,
+                  body,
+                  isHtml: false,
+                });
+                setShowExportModal(false);
+              } catch (e) {
+                Alert.alert('Error', 'Could not open email composer.');
+              }
+            }
+          }
+        ]
+      );
     } finally {
       setIsExporting(false);
     }
@@ -987,8 +1027,6 @@ ${user?.business_email ? `Email: ${user.business_email}` : ''}
     try {
       if (Platform.OS === 'web') {
         // For web, try Web Share API first
-        const html = generatePdfHtml(document, user, selectedLayout, customLogo, customColors);
-        
         if (navigator.share) {
           try {
             await navigator.share({
@@ -1006,7 +1044,11 @@ ${user?.business_email ? `Email: ${user.business_email}` : ''}
         }
       } else {
         const html = generatePdfHtml(document, user, selectedLayout, customLogo, customColors);
-        const { uri } = await Print.printToFileAsync({ html });
+        const { uri } = await Print.printToFileAsync({ 
+          html,
+          width: 612,
+          height: 792
+        });
         
         if (await Sharing.isAvailableAsync()) {
           await Sharing.shareAsync(uri, {
@@ -1018,9 +1060,19 @@ ${user?.business_email ? `Email: ${user.business_email}` : ''}
         }
         setShowExportModal(false);
       }
-    } catch (error) {
-      console.error('Quick share error:', error);
-      Alert.alert('Error', 'Failed to share document');
+    } catch (error: any) {
+      console.error('Quick share error:', error, error?.message);
+      // Fallback - try print preview
+      try {
+        const html = generatePdfHtml(document, user, selectedLayout, customLogo, customColors);
+        await Print.printAsync({ html });
+        setShowExportModal(false);
+      } catch (printError) {
+        Alert.alert(
+          'Share Issue',
+          'Could not share document. Please try using "Preview PDF" from the menu instead.'
+        );
+      }
     } finally {
       setIsExporting(false);
     }
@@ -1030,9 +1082,18 @@ ${user?.business_email ? `Email: ${user.business_email}` : ''}
     try {
       const html = generatePdfHtml(document, user, selectedLayout, customLogo, customColors);
       await Print.printAsync({ html });
-    } catch (error) {
-      console.error('Preview error:', error);
-      Alert.alert('Error', 'Failed to preview document');
+    } catch (error: any) {
+      console.error('Preview error:', error, error?.message);
+      // For Expo Go, try opening in a new way
+      if (Platform.OS !== 'web') {
+        Alert.alert(
+          'Preview Issue',
+          'PDF preview may have limited functionality in Expo Go. For best results, use a production build.',
+          [{ text: 'OK' }]
+        );
+      } else {
+        Alert.alert('Error', 'Failed to preview document');
+      }
     }
   };
 
